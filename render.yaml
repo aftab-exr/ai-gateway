@@ -2,42 +2,47 @@ databases:
   - name: ai-gateway-db
     databaseName: ai_gateway
     user: ai_gateway_user
-    plan: free # Upgrade to basic-256mb for persistent production storage
+    plan: free # Note: Free Postgres expires after 30 days; upgrade to basic-256mb for persistent production data
+    region: singapore # Closest Render region to India; keep all services in the same region for private networking
 
 services:
-  - type: redis
+  - type: keyvalue
     name: ai-gateway-redis
-    plan: free # Upgrade to starter for persistence & higher connection limits
-    maxmemoryPolicy: noeviction # Critical: prevents Redis from evicting rate-limit or breaker keys
-    ipAllowList: [] # Internal Render private network access only
+    plan: free # 25 MB RAM, 50 connections; upgrade to starter for disk-backed persistence (journal_snapshot)
+    region: singapore
+    maxmemoryPolicy: noeviction # Critical: prevents Redis from silently evicting active rate-limit windows or open circuit breakers
+    ipAllowList: [] # Blocks all public internet access; reachable only over Render's internal private network
 
   - type: web
     name: ai-gateway-api
     runtime: docker
     rootDir: backend
     dockerfilePath: ./Dockerfile
-    plan: free # Upgrade to starter for zero cold starts & always-on background usage flushing
+    plan: free # 0.1 CPU, 512 MB RAM; upgrade to 0.5c-512mb (Starter) to eliminate 15-min idle spin-down
+    region: singapore
     healthCheckPath: /health
     autoDeploy: true
     envVars:
       - key: ENVIRONMENT
         value: production
+      - key: LOG_LEVEL
+        value: INFO
       - key: DATABASE_URL
         fromDatabase:
           name: ai-gateway-db
           property: connectionString
       - key: REDIS_URL
         fromService:
-          type: redis
+          type: keyvalue
           name: ai-gateway-redis
           property: connectionString
       - key: ADMIN_TOKEN
-        generateValue: true # Render generates a cryptographically strong 256-bit secret
+        generateValue: true # Render auto-generates a cryptographically secure random secret
       - key: GROQ_API_KEY
-        sync: false # Set in Render Dashboard
+        sync: false # Prompted in Render Dashboard during Blueprint setup
       - key: GEMINI_API_KEY
-        sync: false # Set in Render Dashboard
+        sync: false # Prompted in Render Dashboard during Blueprint setup
       - key: OPENROUTER_API_KEY
-        sync: false # Set in Render Dashboard
+        sync: false # Prompted in Render Dashboard during Blueprint setup
       - key: ALLOWED_ORIGINS
-        value: "https://your-frontend-domain.com"
+        value: "*" # Restrict to your frontend origin (e.g., https://ai-gateway-ui.onrender.com) once deployed
