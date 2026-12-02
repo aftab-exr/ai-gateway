@@ -1,0 +1,24 @@
+name: Render Backend Keep-Alive
+
+on:
+  schedule:
+    - cron: "*/14 * * * *"
+  workflow_dispatch:
+
+jobs:
+  ping-health:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Ping Render /health endpoint
+        env:
+          HEALTH_URL: ${{ secrets.GATEWAY_HEALTH_URL || 'https://ai-gateway-api-vezd.onrender.com/health' }}
+        run: |
+          echo "Pinging $HEALTH_URL ..."
+          HTTP_CODE=$(curl -sS -o /tmp/health.json -w "%{http_code}" --max-time 65 --retry 2 --retry-delay 5 "$HEALTH_URL")
+          cat /tmp/health.json
+          echo ""
+          if [ "$HTTP_CODE" != "200" ]; then
+            echo "Health check failed with HTTP $HTTP_CODE"
+            exit 1
+          fi
