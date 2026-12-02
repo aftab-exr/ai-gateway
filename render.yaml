@@ -45,7 +45,7 @@ services:
       - key: OPENROUTER_API_KEY
         sync: false # Prompted in Render Dashboard during Blueprint setup
       - key: ALLOWED_ORIGINS
-        value: "*" # Restrict to your frontend origin (e.g., https://ai-gateway-ui.onrender.com) once deployed
+        value: https://ai-gateway-ui.onrender.com
 
   - type: web
     name: ai-gateway-ui
