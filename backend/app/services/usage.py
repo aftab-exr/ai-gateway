@@ -101,6 +101,8 @@ class SqlAlchemyUsageStore:
                 fallback_used=entry.fallback_used,
             )
             session.add(log_row)
+            await session.flush()
+
             for attempt in entry.attempt_records:
                 session.add(
                     ProviderAttempt(
