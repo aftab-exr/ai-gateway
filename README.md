@@ -1,20 +1,271 @@
-# AI Gateway — Multi-Provider LLM Routing & Resilience Control Plane
+# AI Gateway — Multi-Provider LLM Routing, Resilience & Observability Proxy
 
-An OpenAI-compatible AI Gateway built with **FastAPI**, **Redis**, **PostgreSQL**, and a **React + TypeScript** control plane. It routes `/v1/chat/completions` traffic across multiple LLM providers (Groq, Google Gemini, OpenRouter, or any OpenAI-compatible endpoint) with atomic circuit breakers, automatic failover, sliding-window rate limits, SSE streaming, and asynchronous usage telemetry.
+An **OpenAI-compatible AI Gateway** built with **FastAPI**, **PostgreSQL**, and **Redis**. It sits between your applications and upstream LLM providers (**Groq**, **Google Gemini**, **OpenRouter**, or any OpenAI-compatible endpoint) to provide automatic failover, distributed circuit breaking, per-key rate limiting, SSE streaming resilience, and real-time usage telemetry—without changing a single line of client SDK code.
 
-## Architecture
+---
 
-- **OpenAI Drop-In API (`/v1/chat/completions`, `/v1/models`)**: Works with standard OpenAI SDKs by changing `base_url` and `api_key`.
-- **Config-Driven Routing (`backend/config/providers.yaml`)**: Supports model aliases (`auto`, `fast`, `smart`) with ordered fallback chains as well as explicit `provider/model` targeting.
-- **Redis Circuit Breakers & Rate Limiting**:
-  - Per-provider `CLOSED -> OPEN -> HALF_OPEN` state machine backed by Redis with `Retry-After` honoring.
-  - Per-key atomic RPM sliding window (`ZSET` + Lua) and daily quota counters (`INCR` + `EXPIREAT`).
-- **Resilient SSE Streaming**: Buffers only until the first upstream chunk arrives—enabling transparent provider failover before headers commit—while tracking Time-To-First-Token (TTFT) and cleanly cancelling upstream streams on client disconnect.
-- **Non-Blocking Telemetry**: Decouples PostgreSQL writes (`request_logs` and `provider_attempts`) from the hot path via an `asyncio.Queue` background worker.
+## Table of Contents
 
-## Quickstart (Development)
+1. [What Problem Does It Solve?](#what-problem-does-it-solve)
+2. [Why Do We Need This Service?](#why-do-we-need-this-service)
+3. [How Is It Useful in Practice?](#how-is-it-useful-in-practice)
+4. [How Does It Work? (Architecture & Request Lifecycle)](#how-does-it-work-architecture--request-lifecycle)
+5. [Key Features](#key-features)
+6. [Configuration (`providers.yaml`)](#configuration-providersyaml)
+7. [API Reference](#api-reference)
+8. [Local Development & Verification](#local-development--verification)
+9. [Benchmark Results](#benchmark-results)
+10. [Production Deployment (Render Blueprint)](#production-deployment-render-blueprint)
 
-1. Copy environment variables and add at least one upstream provider key:
-   ```bash
-   cp .env.example .env
-   # Set GROQ_API_KEY, GEMINI_API_KEY, or OPENROUTER_API_KEY
+---
+
+## What Problem Does It Solve?
+
+Relying directly on a single LLM provider in production exposes your application to four recurring failure modes:
+
+1. **Provider Outages & Rate-Limit Spikes (`429` / `502` / `503`):** Free and paid tiers alike throttle burst traffic or suffer regional downtime. When your primary model returns `429 Too Many Requests` or `503 Service Unavailable`, users see broken features unless your app implements retry and failover logic.
+2. **Vendor & SDK Lock-In:** Switching from Groq to Gemini or OpenRouter normally means rewriting client code, re-mapping request/response payloads, handling differing error schemas, and redeploying every microservice.
+3. **Uncontrolled Spend & Noisy-Neighbor Abuse:** Sharing raw upstream API keys across multiple apps, environments, or team members makes it impossible to enforce per-application rate limits (`RPM`), cap daily request quotas, or revoke a compromised key without rotating secrets everywhere.
+4. **Zero Visibility into Latency, Failures & Token Usage:** Upstream dashboards rarely tell you *which internal app* burned your daily quota, how often your primary provider silently degraded, or what your true Time-To-First-Token (`TTFT`) looks like across models.
+
+---
+
+## Why Do We Need This Service?
+
+| Without AI Gateway | With AI Gateway |
+| :--- | :--- |
+| Every app hardcodes provider URLs, API keys, and retry loops. | Apps point the standard **OpenAI SDK** (`base_url`) to one internal gateway URL using a scoped `gw_live_...` key. |
+| A `429` or `503` from Groq crashes the user request immediately. | The gateway catches transient errors (`429`, `5xx`, timeouts) and fails over to Gemini or OpenRouter in milliseconds. |
+| Repeated requests keep hammering a dead upstream provider, adding 20–30s of timeout latency per call. | A **Redis-backed Circuit Breaker** trips open after consecutive failures and routes straight to healthy fallbacks with `0ms` wasted latency. |
+| One runaway script or frontend bug drains your entire upstream quota. | Atomic **Lua-scripted Redis Rate Limiting** enforces per-key `RPM` and UTC daily quotas before upstream calls are ever made. |
+| Token usage and fallback telemetry slow down responses if written synchronously to Postgres. | An asynchronous **`BackgroundUsageLogger`** decouples database writes from the hot request path via an in-memory queue. |
+
+---
+
+## How Is It Useful in Practice?
+
+* **Drop-In OpenAI Compatibility:** Works out of the box with the official `openai` Python/Node SDKs, LangChain, LlamaIndex, Vercel AI SDK, and `curl`. Change only `base_url` and `api_key`.
+* **Semantic Model Aliases (`auto`, `fast`, `smart`):** Decouple product intent from specific vendor model IDs. Upgrade or swap underlying models in `backend/config/providers.yaml` without touching application code.
+* **Explicit Provider Escape Hatch:** Need a specific model directly? Pass `<provider>/<model>` (e.g., `openrouter/meta-llama/llama-3.3-70b-instruct:free`) to bypass aliases and route deterministically.
+* **Zero-Downtime Key Lifecycle Management:** Mint, inspect, and revoke scoped client keys (`gw_live_...`) via `/admin/keys`. Raw keys are hashed with SHA-256 before storage and are never persisted in plaintext.
+* **Safe Streaming (`stream: true`) Failover:** If the primary provider fails *before* emitting the first SSE chunk, the gateway seamlessly fails over to the next provider. Once tokens start streaming to the client, mid-stream errors terminate cleanly without corrupting the response stream.
+
+---
+
+## How Does It Work? (Architecture & Request Lifecycle)
+
+```text
+┌──────────────────────┐
+│  Client Application  │  (OpenAI SDK / Frontend / Microservice)
+│  Bearer gw_live_...  │
+└──────────┬───────────┘
+           │  POST /v1/chat/completions
+           ▼
+┌──────────────────────────────────────────────────────────────────────┐
+│                        AI Gateway (FastAPI)                          │
+│                                                                      │
+│  1. Auth & Rate Limit ──► SHA-256 Key Lookup (PostgreSQL)            │
+│                       ──► Atomic RPM + Daily Quota Check (Redis Lua) │
+│                                                                      │
+│  2. Model Router      ──► Resolves alias ("auto", "fast", "smart")   │
+│                           or explicit "provider/model" target        │
+│                                                                      │
+│  3. Circuit Breaker   ──► Checks Redis state: CLOSED / OPEN /        │
+│     & Fallback Engine     HALF_OPEN; enforces total timeout budget   │
+│                                                                      │
+│  4. Async Telemetry   ──► Enqueues RequestLog + ProviderAttempts     │
+│                           to BackgroundUsageLogger (non-blocking)    │
+└───────┬─────────────────────────┬─────────────────────────┬──────────┘
+        │ Attempt 1               │ Fallback 2              │ Fallback 3
+        ▼                         ▼                         ▼
+┌───────────────┐         ┌───────────────┐         ┌───────────────┐
+│     Groq      │         │ Google Gemini │         │  OpenRouter   │
+│ (Primary)     │         │ (Secondary)   │         │ (Tertiary)    │
+└───────────────┘         └───────────────┘         └───────────────┘
+```
+
+### Step-by-Step Request Flow
+
+1. **Authentication & Key Verification (`app/core/auth.py`):**
+   * Extracts the `Authorization: Bearer gw_live_...` header, hashes it using SHA-256, and verifies the key exists and has not been revoked (`revoked_at IS NULL`).
+2. **Atomic Rate Limiting (`app/core/ratelimit.py`):**
+   * Executes an atomic Redis `EVAL` Lua script checking both the 60-second Requests-Per-Minute (`RPM`) bucket and the UTC daily quota bucket.
+   * Ensures a rejected `RPM` request never increments the daily counter, returning `429 Too Many Requests` with an accurate `Retry-After` header.
+3. **Target Resolution (`app/services/router.py`):**
+   * **Alias Mode:** Looks up aliases like `auto`, `fast`, or `smart` in `providers.yaml` and builds an ordered fallback chain of configured providers.
+   * **Explicit Mode:** Splits `<provider>/<model>` on the first `/` (preserving slashes inside model IDs like `openrouter/meta-llama/llama-3.3-70b-instruct:free`).
+   * Providers whose API keys are not configured in the environment are automatically skipped at boot.
+4. **Circuit Breaker & Fallback Execution (`app/services/circuit_breaker.py`, `app/services/fallback.py`):**
+   * Tracks per-provider health atomically in Redis (`CLOSED` $\rightarrow$ `OPEN` after `failure_threshold` errors or a `429 Retry-After` $\rightarrow$ `HALF_OPEN` single-probe recovery after `open_seconds`).
+   * **Retryable failures** (`429`, `500`, `502`, `503`, `504`, network/read timeouts) trigger automatic failover to the next target within `total_timeout_seconds`.
+   * **Non-retryable client errors** (`400 Bad Request`, content filter rejections) fail fast without wasting fallback quota or tripping circuit breakers.
+5. **Response Headers & Asynchronous Telemetry (`app/services/usage.py`):**
+   * Every response includes diagnostic headers:
+     * `X-Request-Id`: Unique trace UUID
+     * `X-Gateway-Provider`: Upstream provider that fulfilled the request
+     * `X-Gateway-Model`: Actual upstream model served
+     * `X-Gateway-Attempts`: Number of upstream attempts made
+     * `X-Gateway-Fallback`: `true` if a backup target served the request
+   * Request metrics (prompt/completion/total tokens, latency, TTFT, and per-attempt outcomes) are pushed to `BackgroundUsageLogger` and persisted to PostgreSQL (`request_logs` and `provider_attempts`) off the critical path.
+
+---
+
+## Key Features
+
+* **OpenAI-Compatible Endpoints:** `POST /v1/chat/completions` (streaming & non-streaming) and `GET /v1/models`.
+* **Provider-Agnostic Adapter Layer:** Add any new OpenAI-compatible provider purely via `config/providers.yaml` without modifying Python code.
+* **Admin Control Plane (`/admin/*`):** Protected by `X-Admin-Token` using constant-time comparison (`hmac.compare_digest`) for key creation, listing, revocation, and usage aggregation (`group_by=provider|model|day`).
+* **Deep Health Checks (`/health` & `/health/providers`):** Verifies live PostgreSQL and Redis connectivity plus real-time circuit breaker states (`closed`, `open`, `half_open`), failure counts, and cooldown timestamps.
+* **Production Hardening:**
+  * Automatic `postgres://` / `postgresql://` $\rightarrow$ `postgresql+asyncpg://` normalization.
+  * SQLAlchemy connection pooling with `pool_pre_ping=True` and `pool_recycle=300` for cloud database stability.
+  * Fail-fast startup validation rejecting default `ADMIN_TOKEN` values or missing provider keys in `ENVIRONMENT=production`.
+  * Graceful `SIGTERM` lifespan drain flushing buffered usage logs before closing HTTP, Redis, and Postgres pools.
+
+---
+
+## Configuration (`providers.yaml`)
+
+Routing chains, timeouts, and circuit-breaker thresholds live in `backend/config/providers.yaml`:
+
+```yaml
+providers:
+  groq:
+    type: openai_compat
+    base_url: https://api.groq.com/openai/v1
+    api_key_env: GROQ_API_KEY
+    timeout_seconds: 20
+  gemini:
+    type: openai_compat
+    base_url: https://generativelanguage.googleapis.com/v1beta/openai
+    api_key_env: GEMINI_API_KEY
+    timeout_seconds: 30
+  openrouter:
+    type: openai_compat
+    base_url: https://openrouter.ai/api/v1
+    api_key_env: OPENROUTER_API_KEY
+    timeout_seconds: 40
+
+aliases:
+  auto:
+    - { provider: groq, model: openai/gpt-oss-120b }
+    - { provider: gemini, model: gemini-2.5-flash }
+    - { provider: openrouter, model: openrouter/free }
+  fast:
+    - { provider: groq, model: openai/gpt-oss-20b }
+    - { provider: gemini, model: gemini-2.5-flash-lite }
+    - { provider: openrouter, model: openrouter/free }
+  smart:
+    - { provider: groq, model: openai/gpt-oss-120b }
+    - { provider: groq, model: qwen/qwen3.8-27b }
+    - { provider: gemini, model: gemini-2.5-pro }
+    - { provider: openrouter, model: openrouter/free }
+
+resilience:
+  max_attempts: 3
+  total_timeout_seconds: 60
+  retry_same_target_on_429: false
+  breaker:
+    failure_threshold: 3
+    open_seconds: 30
+    half_open_max_calls: 1
+```
+
+---
+
+## API Reference
+
+### Client Endpoints (`Authorization: Bearer gw_live_...`)
+
+* **`POST /v1/chat/completions`** — Standard OpenAI Chat Completions (supports `model: "auto" | "fast" | "smart" | "<provider>/<model>"` and `stream: true | false`).
+* **`GET /v1/models`** — Lists all configured aliases and active provider/model targets.
+
+#### Using with the Official OpenAI Python SDK
+
+```python
+from openai import OpenAI
+
+client = OpenAI(
+    base_url="https://your-gateway.onrender.com/v1",
+    api_key="gw_live_...",
+)
+
+response = client.chat.completions.create(
+    model="auto",
+    messages=[{"role": "user", "content": "Explain circuit breakers in 2 sentences."}],
+)
+print(response.choices[0].message.content)
+```
+
+### Health & Observability Endpoints
+
+* **`GET /health`** — Service liveness and backing dependency check (`postgres`, `redis`, `configured_providers`). Returns `503` if degraded.
+* **`GET /health/providers`** — Live circuit breaker state, consecutive failures, and cooldown window per provider.
+
+### Admin Endpoints (`X-Admin-Token: <ADMIN_TOKEN>`)
+
+* **`POST /admin/keys`** — Mint a new scoped gateway API key (`name`, `rpm_limit`, `daily_limit`).
+* **`GET /admin/keys`** — List all gateway keys and metadata (hashes are never exposed).
+* **`DELETE /admin/keys/{key_id}`** — Immediately revoke a gateway key.
+* **`GET /admin/usage`** — Aggregated token, request, error, fallback, and latency metrics (`?group_by=provider|model|day`).
+* **`GET /admin/requests`** — Recent request logs with nested per-provider attempt traces.
+
+---
+
+## Local Development & Verification
+
+### 1. Start the Stack
+
+```bash
+cp .env.example .env   # Add at least one provider API key
+docker compose up -d --build
+```
+
+### 2. Run Linter, Type Checker, and Test Suite
+
+```bash
+make lint && make test
+```
+
+* **`ruff check .`** — Enforces formatting and lint rules.
+* **`mypy app`** — Strict static type verification across all 32 backend modules.
+* **`pytest -v`** — Runs all 32 unit and integration tests (auth lifecycle, Redis Lua rate limiting, 429/5xx/timeout fallback, circuit breaker transitions, SSE pre-first-chunk fallback, client disconnect cleanup, and usage aggregation).
+
+### 3. Run the Concurrency & Fault-Injection Benchmark
+
+```bash
+docker compose exec backend python -m scripts.benchmark
+```
+
+---
+
+## Benchmark Results
+
+Measured at `concurrency=25` across 300 requests per scenario:
+
+| Scenario | Success Rate | Fallbacks Triggered | Throughput | p50 Overhead | p99 Overhead |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **Healthy Primary** | `300 / 300` (`100%`) | `0` | `269.1 req/s` | `60.64 ms` | `126.38 ms` |
+| **60% Primary `503` Fault Injection + Breaker Failover** | `300 / 300` (`100%`) | `300` | `263.1 req/s` | `57.62 ms` | `183.63 ms` |
+
+---
+
+## Production Deployment (Render Blueprint)
+
+This repository includes a root `render.yaml` Blueprint and a multi-stage `backend/Dockerfile` (`prod` stage running as unprivileged `appuser` with dynamic `$PORT` binding and `--proxy-headers`):
+
+1. Push this repository to GitHub (`main` branch).
+2. In the **Render Dashboard**, select **New + → Blueprint** and connect your repository.
+3. Render automatically provisions:
+   * **`ai-gateway-db`** (Managed PostgreSQL)
+   * **`ai-gateway-redis`** (Managed Redis with `maxmemoryPolicy: noeviction` so rate-limit and circuit-breaker keys are never evicted)
+   * **`ai-gateway-api`** (Docker Web Service with `/health` check and auto-generated `ADMIN_TOKEN`)
+4. Enter your upstream API keys (`GROQ_API_KEY`, `GEMINI_API_KEY`, `OPENROUTER_API_KEY`) when prompted and click **Apply**.
+5. Once `/health` returns `200 OK`, mint your first production client key:
+
+```bash
+curl -X POST https://<your-service>.onrender.com/admin/keys \
+  -H "X-Admin-Token: <RENDER_GENERATED_ADMIN_TOKEN>" \
+  -H "Content-Type: application/json" \
+  -d '{"name": "prod-app", "rpm_limit": 60, "daily_limit": 2000}'
+```
