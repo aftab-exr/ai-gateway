@@ -51,7 +51,7 @@ services:
     name: ai-gateway-ui
     runtime: static
     rootDir: frontend
-    buildCommand: npm install -g pnpm && pnpm install --frozen-lockfile && pnpm build
+    buildCommand: pnpm install --frozen-lockfile && pnpm build
     staticPublishPath: dist
     envVars:
       - key: VITE_API_BASE_URL
