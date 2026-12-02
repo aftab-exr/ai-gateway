@@ -1,0 +1,104 @@
+export interface HealthResponse {
+    status: string;
+    version: string;
+  }
+  
+  export interface ProviderHealthItem {
+    provider: string;
+    configured: boolean;
+    breaker_state: "closed" | "open" | "half_open" | string;
+    failure_count: number;
+    success_count: number;
+    open_until_epoch: number | null;
+    retry_after_seconds: number | null;
+  }
+  
+  export interface ProvidersHealthResponse {
+    providers: ProviderHealthItem[];
+  }
+  
+  export interface ModelInfo {
+    id: string;
+    object: string;
+    owned_by: string;
+    targets: string[];
+  }
+  
+  export interface ModelListResponse {
+    object: string;
+    data: ModelInfo[];
+  }
+  
+  export interface KeySummary {
+    id: string;
+    name: string;
+    key_prefix: string;
+    rpm_limit: number;
+    daily_limit: number;
+    created_at: string;
+    revoked_at: string | null;
+    last_used_at: string | null;
+  }
+  
+  export interface CreateKeyResponse extends KeySummary {
+    key: string;
+  }
+  
+  export interface UsageGroupItem {
+    group_key: string;
+    request_count: number;
+    success_count: number;
+    error_count: number;
+    fallback_count: number;
+    prompt_tokens: number;
+    completion_tokens: number;
+    total_tokens: number;
+    avg_latency_ms: number;
+  }
+  
+  export interface UsageReportResponse {
+    group_by: "provider" | "model" | "day" | string;
+    items: UsageGroupItem[];
+  }
+  
+  export interface AttemptDetailItem {
+    attempt_no: number;
+    provider: string;
+    model: string;
+    outcome: string;
+    latency_ms: number;
+    error_message: string | null;
+  }
+  
+  export interface RequestLogItem {
+    request_id: string;
+    key_id: string | null;
+    created_at: string;
+    requested_model: string;
+    served_provider: string | null;
+    served_model: string | null;
+    status: string;
+    http_status: number;
+    error_kind: string | null;
+    stream: boolean;
+    prompt_tokens: number;
+    completion_tokens: number;
+    total_tokens: number;
+    usage_estimated: boolean;
+    latency_ms: number;
+    time_to_first_token_ms: number | null;
+    attempts: number;
+    fallback_used: boolean;
+    attempt_details: AttemptDetailItem[];
+  }
+  
+  export interface PlaygroundTelemetry {
+    requestId: string;
+    servedProvider: string;
+    servedModel: string;
+    attempts: string;
+    fallbackUsed: boolean;
+    ttftMs: number | null;
+    totalLatencyMs: number;
+    streamMode: boolean;
+  }

@@ -1,0 +1,40 @@
+providers:
+  groq:
+    type: openai_compat
+    base_url: https://api.groq.com/openai/v1
+    api_key_env: GROQ_API_KEY
+    timeout_seconds: 20
+  gemini:
+    type: openai_compat
+    base_url: https://generativelanguage.googleapis.com/v1beta/openai
+    api_key_env: GEMINI_API_KEY
+    timeout_seconds: 30
+  openrouter:
+    type: openai_compat
+    base_url: https://openrouter.ai/api/v1
+    api_key_env: OPENROUTER_API_KEY
+    timeout_seconds: 40
+
+aliases:
+  auto:
+    - { provider: groq, model: openai/gpt-oss-120b }
+    - { provider: gemini, model: gemini-2.5-flash }
+    - { provider: openrouter, model: openrouter/free }
+  fast:
+    - { provider: groq, model: openai/gpt-oss-20b }
+    - { provider: gemini, model: gemini-2.5-flash-lite }
+    - { provider: openrouter, model: openrouter/free }
+  smart:
+    - { provider: groq, model: openai/gpt-oss-120b }
+    - { provider: groq, model: qwen/qwen3.8-27b }
+    - { provider: gemini, model: gemini-2.5-pro }
+    - { provider: openrouter, model: openrouter/free }
+
+resilience:
+  max_attempts: 3
+  total_timeout_seconds: 60
+  retry_same_target_on_429: false
+  breaker:
+    failure_threshold: 3
+    open_seconds: 30
+    half_open_max_calls: 1
