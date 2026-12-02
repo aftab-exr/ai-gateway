@@ -32,6 +32,7 @@ services:
   backend:
     build:
       context: ./backend
+      target: dev
       dockerfile: Dockerfile
     container_name: ai-gateway-backend
     env_file:
