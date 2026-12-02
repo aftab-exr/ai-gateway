@@ -47,7 +47,7 @@ services:
       - key: ALLOWED_ORIGINS
         value: "*" # Restrict to your frontend origin (e.g., https://ai-gateway-ui.onrender.com) once deployed
 
-- type: web
+  - type: web
     name: ai-gateway-ui
     runtime: static
     rootDir: frontend
