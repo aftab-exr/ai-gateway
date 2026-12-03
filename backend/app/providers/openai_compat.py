@@ -113,6 +113,8 @@ class OpenAICompatibleProvider(Provider):
         message = f"Upstream HTTP {status_code}"
         try:
             parsed = json.loads(raw_body.decode("utf-8", errors="replace"))
+            if isinstance(parsed, list) and parsed:
+                parsed = parsed[0]
             if isinstance(parsed, dict):
                 err_obj = parsed.get("error")
                 if isinstance(err_obj, dict) and err_obj.get("message"):
