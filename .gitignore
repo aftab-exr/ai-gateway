@@ -7,3 +7,8 @@ __pycache__/
 .venv/
 node_modules/
 dist/
+.env.local
+.env.*.local
+*.db
+*.db-wal
+*.db-shm

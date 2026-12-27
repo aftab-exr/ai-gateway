@@ -8,6 +8,7 @@ class CreateKeyRequest(BaseModel):
     name: str = Field(min_length=1, max_length=255)
     rpm_limit: int | None = Field(default=None, ge=1, le=100_000)
     daily_limit: int | None = Field(default=None, ge=1, le=10_000_000)
+    byok: bool = False
 
 
 class KeySummaryResponse(BaseModel):
@@ -19,6 +20,7 @@ class KeySummaryResponse(BaseModel):
     created_at: datetime
     revoked_at: datetime | None
     last_used_at: datetime | None
+    byok: bool = False
 
 
 class CreateKeyResponse(KeySummaryResponse):

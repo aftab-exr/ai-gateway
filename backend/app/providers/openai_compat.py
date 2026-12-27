@@ -138,6 +138,8 @@ class OpenAICompatibleProvider(Provider):
             if snippet:
                 message = snippet[:300]
 
+        message = message.replace(self.api_key, "[redacted]") if self.api_key else message
+
         if status_code == 429:
             return ProviderError(
                 kind=ProviderErrorKind.RATE_LIMITED,
@@ -305,7 +307,8 @@ class OpenAICompatibleProvider(Provider):
                         )
                         raise ProviderError(
                             kind=ProviderErrorKind.UNAVAILABLE,
-                            message=err_msg,
+                            message=(err_msg.replace(self.api_key, "[redacted]")
+                                     if self.api_key else err_msg),
                             provider=self.name,
                         )
 

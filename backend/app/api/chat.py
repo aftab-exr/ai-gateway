@@ -4,11 +4,13 @@ import uuid
 from fastapi import APIRouter, Request, Response
 from fastapi.responses import StreamingResponse
 
+from app.api.byok import require_byok
 from app.core.auth import GatewayKeyDep
 from app.core.config import GatewayConfig
 from app.core.errors import GatewayError
 from app.providers.base import Provider
 from app.schemas.openai import ChatCompletionRequest, ChatCompletionResponse
+from app.services.byok import ScopedBreaker
 from app.services.fallback import (
     AttemptRecord,
     CircuitBreakerHook,
@@ -47,10 +49,16 @@ async def create_chat_completion(
     usage_logger: BackgroundUsageLogger | None = getattr(request.app.state, "usage_logger", None)
 
     chat_router = Router(gateway_config=gateway_config, providers=providers)
-    executor = FallbackExecutor(resilience=gateway_config.resilience, breaker=breaker)
-
     try:
-        targets = chat_router.resolve(body.model)
+        if key.byok:
+            service = require_byok(request, key)
+            profile = await service.read(key.id)
+            targets = await service.resolve(key.id, profile, body)
+            if breaker is not None:
+                breaker = ScopedBreaker(breaker, str(key.id), profile.credentials)
+        else:
+            targets = chat_router.resolve(body.model)
+        executor = FallbackExecutor(resilience=gateway_config.resilience, breaker=breaker)
 
         if body.stream:
             def _log_stream_completion(stats: StreamCompletionStats) -> None:

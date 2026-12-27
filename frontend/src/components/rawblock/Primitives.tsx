@@ -107,6 +107,7 @@ export function RawCheckbox({ label, checked, onChange }: RawCheckboxProps) {
   return (
     <div
       role="checkbox"
+      aria-label={label}
       aria-checked={checked}
       tabIndex={0}
       className="rb-checkbox"

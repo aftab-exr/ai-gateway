@@ -9,7 +9,7 @@ from sqlalchemy import text
 
 from app.core.config import GatewayConfig, Settings
 from app.providers.base import Provider
-from app.services.circuit_breaker import BreakerState, RedisCircuitBreaker
+from app.services.circuit_breaker import BreakerState, MemoryCircuitBreaker, RedisCircuitBreaker
 
 router = APIRouter(tags=["health"])
 
@@ -22,6 +22,8 @@ async def health_check(request: Request) -> JSONResponse:
     checks: dict[str, Any] = {
         "status": "ok",
         "service": settings.app_name,
+        "mode": settings.gateway_mode,
+        "byok_enabled": getattr(request.app.state, "byok_service", None) is not None,
         "timestamp": datetime.now(UTC).isoformat(),
         "configured_providers": list(providers.keys()),
     }
@@ -29,12 +31,13 @@ async def health_check(request: Request) -> JSONResponse:
 
     engine = getattr(request.app.state, "db_engine", None)
     if engine is not None:
+        db_name = "sqlite" if settings.gateway_mode == "local" else "postgres"
         try:
             async with engine.connect() as conn:
                 await conn.execute(text("SELECT 1"))
-            checks["postgres"] = "ok"
+            checks[db_name] = "ok"
         except Exception:
-            checks["postgres"] = "unreachable"
+            checks[db_name] = "unreachable"
             healthy = False
 
     redis = getattr(request.app.state, "redis", None)
@@ -57,7 +60,9 @@ async def health_check(request: Request) -> JSONResponse:
 async def provider_health(request: Request) -> dict[str, list[dict[str, Any]]]:
     cfg: GatewayConfig = request.app.state.gateway_config
     providers: dict[str, Provider] = getattr(request.app.state, "providers", {})
-    breaker: RedisCircuitBreaker | None = getattr(request.app.state, "circuit_breaker", None)
+    breaker: RedisCircuitBreaker | MemoryCircuitBreaker | None = getattr(
+        request.app.state, "circuit_breaker", None
+    )
 
     items: list[dict[str, Any]] = []
     for name in cfg.providers:

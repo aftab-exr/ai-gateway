@@ -1,14 +1,16 @@
 import { useCallback, useEffect, useState } from "react";
 import { gatewayApi } from "../api/client";
 import type { KeySummary } from "../types/gateway";
-import { RawButton, RawCard, RawInput, RawTable, StatusChip } from "./rawblock/Primitives";
+import { RawButton, RawCard, RawCheckbox, RawInput, RawTable, StatusChip } from "./rawblock/Primitives";
 
 interface Props {
   adminToken: string;
+  byokEnabled?: boolean;
   onUseGatewayKey: (rawKey: string) => void;
 }
 
-export function ApiKeyManager({ adminToken, onUseGatewayKey }: Props) {
+export function ApiKeyManager({ adminToken, byokEnabled = false, onUseGatewayKey }: Props) {
+  const [byok, setByok] = useState(byokEnabled);
   const [keys, setKeys] = useState<KeySummary[]>([]);
   const [name, setName] = useState("portfolio-demo-client");
   const [rpmLimit, setRpmLimit] = useState("60");
@@ -44,6 +46,7 @@ export function ApiKeyManager({ adminToken, onUseGatewayKey }: Props) {
     try {
       const created = await gatewayApi.createKey(adminToken.trim(), {
         name: name.trim(),
+        byok: byokEnabled && byok,
         rpm_limit: Number(rpmLimit) || 60,
         daily_limit: Number(dailyLimit) || 1000,
       });
@@ -101,7 +104,7 @@ export function ApiKeyManager({ adminToken, onUseGatewayKey }: Props) {
 
       <RawCard
         title="Issue New Gateway API Key"
-        subtitle="SHA-256 hashed at rest in PostgreSQL; per-key RPM & daily quotas enforced in Redis"
+        subtitle="Hashed client keys with per-key request caps. Isolated keys use only their own provider credentials."
         heavy
         invertedHeader
       >
@@ -137,6 +140,7 @@ export function ApiKeyManager({ adminToken, onUseGatewayKey }: Props) {
             onChange={(e) => setDailyLimit(e.target.value)}
             required
           />
+          {byokEnabled && <div><RawCheckbox label="Isolated BYOK key" checked={byok} onChange={setByok}/><p>Connect provider keys in Providers after creation.</p></div>}
           <RawButton type="submit" variant="primary" disabled={submitting}>
             {submitting ? "ISSUING..." : "+ GENERATE KEY"}
           </RawButton>
@@ -163,7 +167,7 @@ export function ApiKeyManager({ adminToken, onUseGatewayKey }: Props) {
               const isRevoked = k.revoked_at !== null;
               return (
                 <tr key={k.id}>
-                  <td style={{ fontWeight: 800 }}>{k.name}</td>
+                  <td style={{ fontWeight: 800 }}>{k.name}<div style={{fontSize:11,fontWeight:400}}>{k.byok?"Isolated BYOK":"Shared server"}</div></td>
                   <td>
                     <code>{k.key_prefix}...</code>
                   </td>

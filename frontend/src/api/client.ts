@@ -1,5 +1,9 @@
 import type {
     CreateKeyResponse,
+    ByokProvider,
+    ByokProviderStatus,
+    ByokStatus,
+    PricingPolicy,
     HealthResponse,
     KeySummary,
     ModelListResponse,
@@ -35,6 +39,29 @@ import type {
   }
   
   export const gatewayApi = {
+    byokStatus(key: string): Promise<ByokStatus> {
+      return requestJson("/v1/byok/providers", { headers: { Authorization: `Bearer ${key}` } });
+    },
+    byokRefresh(key: string): Promise<ByokStatus> {
+      return requestJson("/v1/byok/refresh", {method:"POST", headers: { Authorization: `Bearer ${key}` }});
+    },
+    byokConnect(key: string, provider: ByokProvider, secret: string): Promise<ByokProviderStatus> {
+      return requestJson(`/v1/byok/providers/${provider}`, {
+        method: "PUT", headers: {"Content-Type":"application/json", Authorization: `Bearer ${key}`},
+        body: JSON.stringify({api_key:secret}),
+      });
+    },
+    byokDisconnect(key: string, provider: ByokProvider): Promise<ByokProviderStatus> {
+      return requestJson(`/v1/byok/providers/${provider}`, {
+        method:"DELETE", headers:{Authorization:`Bearer ${key}`},
+      });
+    },
+    byokPolicy(key: string, pricing_policy: PricingPolicy): Promise<{pricing_policy:PricingPolicy}> {
+      return requestJson("/v1/byok/policy", {
+        method:"PUT",headers:{"Content-Type":"application/json",Authorization:`Bearer ${key}`},
+        body:JSON.stringify({pricing_policy}),
+      });
+    },
     getHealth(): Promise<HealthResponse> {
       return requestJson<HealthResponse>("/health", { signal: AbortSignal.timeout(20000) });
     },
@@ -57,7 +84,7 @@ import type {
   
     createKey(
       adminToken: string,
-      payload: { name: string; rpm_limit?: number; daily_limit?: number },
+      payload: { name: string; rpm_limit?: number; daily_limit?: number; byok?: boolean },
     ): Promise<CreateKeyResponse> {
       return requestJson<CreateKeyResponse>("/admin/keys", {
         method: "POST",

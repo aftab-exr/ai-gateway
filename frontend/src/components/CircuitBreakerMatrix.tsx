@@ -26,7 +26,7 @@ export function CircuitBreakerMatrix() {
       {[["Configured providers",value(active.length+" / "+providers.length)],["Closed circuits",value(closed)],["Open circuits",value(open)],["Last refreshed",lastUpdated]].map(([label,v])=><div className="rb-kpi" key={label}><div className="rb-kpi-label">{label}</div><div className="rb-kpi-value">{v}</div></div>)}
     </div>
     {error&&<div className="rb-banner rb-banner--error" role="alert">Provider telemetry unavailable. {error}</div>}
-    <RawCard title="Upstream providers" subtitle="Circuit states update every 5 seconds." rightSlot={<RawButton size="sm" onClick={()=>void refresh()}>↻ Refresh</RawButton>}>
+    <RawCard title="Shared server providers" subtitle="Server-wide circuits, not isolated BYOK accounts. See Providers for your own connections." rightSlot={<RawButton size="sm" onClick={()=>void refresh()}>↻ Refresh</RawButton>}>
       {loading?<div className="rb-grid-3" role="status" aria-label="Loading providers">{[0,1,2].map(i=><div key={i} className="skeleton"/>)}</div>:providers.length===0?<p>{error?"Try refreshing when the backend is available.":"No providers returned."}</p>:<div className="rb-grid-3">{providers.map(p=>{
         const tone=p.breaker_state==="open"?"open":p.breaker_state==="half_open"?"half_open":"closed";
         const retry=p.open_until==null?null:Math.max(0,Math.ceil((Date.parse(p.open_until)-Date.now())/1000));

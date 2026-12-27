@@ -1,6 +1,119 @@
-# AI Gateway — Multi-Provider LLM Routing, Resilience & Observability Proxy
+# AI Gateway — Hybrid Open-Source BYOK Edition
 
-An **OpenAI-compatible AI Gateway** built with **FastAPI**, **PostgreSQL**, and **Redis**. It sits between your applications and upstream LLM providers (**Groq**, **Google Gemini**, **OpenRouter**, or any OpenAI-compatible endpoint) to provide automatic failover, distributed circuit breaking, per-key rate limiting, SSE streaming resilience, and real-time usage telemetry—without changing a single line of client SDK code.
+One OpenAI-compatible API for Groq, Google Gemini and OpenRouter. Bring your own provider keys, discover models automatically, route with fallback, and observe usage in a single dashboard. Licensed under MIT.
+
+| Runtime | Storage | Rate limiting and circuit breakers | Intended use |
+| --- | --- | --- | --- |
+| Community Lite (local) | Persistent SQLite | In-memory, single worker | Personal coding, local tools, self-hosting |
+| Server (existing default) | PostgreSQL | Redis | Hosted, multi-user deployments |
+
+Both runtimes support existing admin-issued shared keys and **isolated BYOK (bring your own key)** client keys. A BYOK key can never use server credentials or another client's provider keys. Existing shared keys still use the configured provider keys and aliases in `backend/config/providers.yaml`.
+
+## Quick start — no Render, PostgreSQL or Redis needed
+
+Clone this repository, then run:
+
+```bash
+python3 scripts/setup_local.py
+docker compose -f compose.local.yml up -d --build
+```
+
+On Fedora with Podman and a Compose provider, use `podman compose -f compose.local.yml up -d --build` instead.
+
+1. Open http://localhost:8000. The API and dashboard run on the same port.
+2. Read your private `ADMIN_TOKEN` from `.env.local` and enter it under credentials.
+3. In **API keys**, create an **Isolated BYOK key** and save its one-time token.
+4. In **Providers**, connect your own Groq, Gemini and/or OpenRouter API keys.
+5. Choose the routing policy (see below). Open **Playground** or use the API from your coding tools.
+
+The local container binds to loopback by default; SQLite data lives in a named volume.
+Back up both that volume and `.env.local` securely. Do not lose or publish the encryption key.
+Local rate-limit and breaker counters reset on restart; use one worker only. Container builds are
+not a requirement for local development.
+
+### Native local development
+
+```bash
+python3 scripts/setup_local.py
+cd frontend
+pnpm install --frozen-lockfile
+VITE_API_BASE_URL=/ pnpm build
+cd ../backend
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -e '.[dev]'
+set -a
+source ../.env.local
+set +a
+GATEWAY_MODE=local ENVIRONMENT=production DATABASE_URL=sqlite+aiosqlite:///./gateway.db STATIC_UI_DIR=../frontend/dist uvicorn app.main:app --host 127.0.0.1 --port 8000
+```
+
+## Automatic discovery and safe model selection
+
+BYOK keys discover current provider models from their model catalog endpoints, cache results
+per key and provider for five minutes (configurable), and refresh on demand after the TTL or
+through **Refresh catalogs**. Connecting a provider validates its credential without a chat request.
+No recurring keep-alive or catalog polling is needed. The catalog does not guarantee every model
+will accept inference, tool calls or a particular account quota.
+
+- **Catalog-free only** (default): routes only explicitly free OpenRouter variants with zero
+  advertised pricing. Unknown pricing and paid models are excluded.
+- **Catalog-free + unverified pricing**: also permits models whose account pricing cannot be
+  established from the catalog, including Groq and Gemini. Verify your provider billing settings first.
+- **All models**: explicit opt-in to paid model routing as well.
+
+The `free` alias always applies strict catalog-free filtering, even under a permissive policy.
+`auto`, `fast` and `smart` use eligible discovered models, with preference for configured
+candidates; `coding` requires verified tool-call support. These aliases are routing preferences,
+not quality benchmarks. Explicit model IDs use `provider/model-id`. Discover the exact IDs via
+`GET /v1/models`. Free tiers have their own rate limits, account restrictions and terms; the
+gateway does not create or multiply quota, guarantee zero charges or bypass provider restrictions.
+
+### API use for coding
+
+Set your own generated gateway key in `GATEWAY_API_KEY` (not the upstream key):
+
+```bash
+curl http://localhost:8000/v1/models -H "Authorization: Bearer $GATEWAY_API_KEY"
+curl http://localhost:8000/v1/chat/completions \
+  -H "Authorization: Bearer $GATEWAY_API_KEY" \
+  -H 'Content-Type: application/json' \
+  -d '{"model":"auto","messages":[{"role":"user","content":"Write a Python function that validates an email address."}]}'
+```
+
+In a coding client that supports custom OpenAI-compatible Chat Completions endpoints, use
+base URL `http://localhost:8000/v1`, your gateway key, and a model returned by the catalog.
+Agentic coding requires compatible tool-calling models. Native OpenAI Responses and Anthropic Messages
+endpoints are not implemented by this gateway.
+
+### Hosted server mode
+
+Continue using the existing PostgreSQL/Redis deployment instructions below. Set `BYOK_ENCRYPTION_KEY`
+to a private, persistent Fernet key (the setup script generates one). Existing shared provider
+environment variables remain optional when BYOK is enabled. Existing databases gain new tables;
+existing keys retain their shared behavior. Do not roll back the BYOK schema while isolated
+keys exist. A gateway administrator provisions isolated keys; there is no anonymous signup.
+A client key can manage its own provider credentials, so share it only with trusted clients.
+TLS, strong admin credentials, database backups, monitoring and abuse controls remain the
+operator's responsibility. The server can decrypt credentials for routing; it is not a zero-knowledge vault.
+
+## BYOK management API
+
+All endpoints below use the isolated gateway key in the Bearer header.
+
+| Method | Path | Body |
+| --- | --- | --- |
+| GET | `/v1/byok/providers` | — |
+| PUT | `/v1/byok/providers/{groq,gemini,openrouter}` | `{"api_key":"..."}` |
+| DELETE | `/v1/byok/providers/{groq,gemini,openrouter}` | — |
+| POST | `/v1/byok/refresh` | — |
+| PUT | `/v1/byok/policy` | `{"pricing_policy":"verified_free"}` |
+
+Admin key creation accepts `"byok": true`. Omitting it preserves the legacy shared-key flow.
+The gateway returns no raw provider secrets from the management API; encrypted credentials are
+deleted when an isolated key is revoked. Do not use a public instance you do not trust with your keys.
+
+The original server architecture, usage telemetry, SSE failover and API documentation follow.
 
 ---
 

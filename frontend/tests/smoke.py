@@ -10,7 +10,7 @@ API = "**/api/**"
 now = datetime.datetime.now(datetime.timezone.utc)
 key = {"id": "mock-id", "name": "coding-test", "key_prefix": "gw_live_test",
        "rpm_limit": 60, "daily_limit": 1000, "created_at": now.isoformat(),
-       "revoked_at": None, "last_used_at": None}
+       "revoked_at": None, "last_used_at": None, "byok":True}
 providers = [
     {"provider": "groq", "configured": True, "breaker_state": "closed", "success_count": 42, "failure_count": 0, "open_until": None},
     {"provider": "gemini", "configured": True, "breaker_state": "open", "success_count": 17, "failure_count": 3, "open_until": (now+datetime.timedelta(seconds=60)).isoformat()},
@@ -24,12 +24,29 @@ def main():
         errors = []
         keys = []
         sent = []
+        connections = [{"provider":name,"connected":False} for name in ("groq","gemini","openrouter")]
+        policy = "verified_free"
         def route(r):
+            nonlocal policy
             path = r.request.url.split("/api/")[1].split("?")[0]
             data = {}
-            if path == "health": data = {"status":"ok","service":"gateway","configured_providers":["groq","gemini"]}
+            if path == "health": data = {"status":"ok","service":"gateway","configured_providers":["groq","gemini"],"mode":"local","byok_enabled":True}
             elif path == "health/providers": data = {"providers":providers}
-            elif path == "v1/models": data = {"data":[{"id":"auto","targets":["groq/model"]}]}
+            elif path == "v1/models":
+                data = {"data":[{"id":"auto","targets":["groq/model"]}]}
+                if connections[0]["connected"]:
+                    data["data"].append({"id":"groq/discovered-model","targets":["groq/discovered-model"],"pricing":"unknown","supports_tools":None,"context_length":8192})
+            elif path in ("v1/byok/providers","v1/byok/refresh"):
+                data={"providers":connections,"pricing_policy":policy}
+            elif path.startswith("v1/byok/providers/"):
+                provider=path.split("/")[-1]
+                item=next(p for p in connections if p["provider"]==provider)
+                item["connected"]=r.request.method=="PUT"
+                if item["connected"]: assert r.request.post_data_json["api_key"]=="mock-groq"
+                data=item
+            elif path=="v1/byok/policy":
+                policy=r.request.post_data_json["pricing_policy"]
+                data={"pricing_policy":policy}
             elif path == "admin/keys":
                 if r.request.method == "POST":
                     keys.append(key.copy())
@@ -62,8 +79,23 @@ def main():
         page.get_by_role("button",name="Enter credentials").click()
         page.get_by_label("Admin token").fill("mock-admin")
         page.get_by_role("button",name="Apply").click()
+        expect(page.get_by_role("checkbox",name="Isolated BYOK key")).to_be_visible()
         page.get_by_role("button",name="GENERATE KEY",exact=False).click()
         expect(page.get_by_text("gw_live_test_secret",exact=True)).to_be_visible()
+        page.get_by_role("button",name="Providers",exact=True).click()
+        expect(page.get_by_text("Connected providers",exact=True)).to_be_visible()
+        page.locator("#provider-groq").fill("mock-groq")
+        page.get_by_role("button",name="Connect",exact=True).first.click()
+        expect(page.get_by_text("groq/discovered-model",exact=True)).to_be_visible()
+        page.get_by_role("button",name="Refresh catalogs").click()
+        expect(page.get_by_text("Provider catalogs refreshed.")).to_be_visible()
+        page.once("dialog",lambda msg: msg.accept())
+        page.get_by_label("Routing policy").select_option("allow_unverified")
+        expect(page.get_by_label("Routing policy")).to_have_value("allow_unverified")
+        page.screenshot(path="/tmp/gateway-byok.png",full_page=True)
+        page.once("dialog",lambda msg: msg.accept())
+        page.get_by_role("button",name="Disconnect",exact=True).click()
+        expect(page.get_by_text("groq/discovered-model",exact=True)).not_to_be_visible()
         page.get_by_role("button",name="Playground").click()
         page.get_by_label("Temperature").fill("0")
         page.get_by_role("button",name="EXECUTE REQUEST").click()
@@ -84,7 +116,7 @@ def main():
         expect(page.get_by_text("client = OpenAI",exact=False)).to_be_visible()
         page.set_viewport_size({"width":390,"height":844})
         page.get_by_role("button",name="Overview").click()
-        expect(page.get_by_text("Upstream providers")).to_be_visible()
+        expect(page.get_by_text("Shared server providers")).to_be_visible()
         page.screenshot(path="/tmp/gateway-mobile.png",full_page=True)
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), page.evaluate("({width: innerWidth, scroll: document.documentElement.scrollWidth})")
         page.reload()
@@ -93,6 +125,6 @@ def main():
         expect(page.get_by_text("Admin credentials required")).to_be_visible()
         assert not errors, errors
         browser.close()
-        print("PASS: health, dark mode, credentials, keys, streaming, JSON, usage, revocation, integrations, mobile, storage")
+        print("PASS: health, dark mode, credentials, isolated BYOK key, provider connection, catalog, policy, disconnect, streaming, JSON, usage, revocation, integrations, mobile, storage")
 if __name__ == "__main__":
     main()

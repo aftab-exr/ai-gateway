@@ -4,6 +4,9 @@ export interface HealthResponse {
     configured_providers: string[];
     postgres?: string;
     redis?: string;
+    sqlite?: string;
+    mode?: "local" | "server";
+    byok_enabled?: boolean;
   }
   
   export interface ProviderHealthItem {
@@ -25,6 +28,10 @@ export interface HealthResponse {
     object: string;
     owned_by: string;
     targets: string[];
+    pricing?: "catalog_free" | "paid" | "unknown" | null;
+    supports_tools?: boolean | null;
+    supports_vision?: boolean | null;
+    context_length?: number | null;
   }
   
   export interface ModelListResponse {
@@ -41,6 +48,7 @@ export interface HealthResponse {
     created_at: string;
     revoked_at: string | null;
     last_used_at: string | null;
+    byok?: boolean;
   }
   
   export interface CreateKeyResponse extends KeySummary {
@@ -105,3 +113,16 @@ export interface HealthResponse {
     totalLatencyMs: number;
     streamMode: boolean;
   }
+
+export type PricingPolicy = "verified_free" | "allow_unverified" | "any";
+export type ByokProvider = "groq" | "gemini" | "openrouter";
+export interface ByokProviderStatus {
+  provider: ByokProvider;
+  connected: boolean;
+  model_count: number | null;
+  error: string | null;
+}
+export interface ByokStatus {
+  pricing_policy: PricingPolicy;
+  providers: ByokProviderStatus[];
+}

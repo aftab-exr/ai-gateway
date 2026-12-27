@@ -43,6 +43,7 @@ def _to_summary(record: AuthenticatedKey) -> KeySummaryResponse:
         created_at=record.created_at,
         revoked_at=record.revoked_at,
         last_used_at=record.last_used_at,
+        byok=record.byok,
     )
 
 
@@ -58,11 +59,19 @@ async def create_api_key(
         body.daily_limit if body.daily_limit is not None else settings.default_daily_limit
     )
 
-    record, raw_key = await key_store.create_key(
-        name=body.name,
-        rpm_limit=rpm_limit,
-        daily_limit=daily_limit,
-    )
+    if body.byok:
+        if getattr(request.app.state, "byok_service", None) is None:
+            raise GatewayError(
+                "BYOK is not enabled: configure BYOK_ENCRYPTION_KEY",
+                status_code=503, error_type="service_unavailable", code="byok_disabled",
+            )
+        record, raw_key = await key_store.create_key(
+            name=body.name, rpm_limit=rpm_limit, daily_limit=daily_limit, byok=True,
+        )
+    else:
+        record, raw_key = await key_store.create_key(
+            name=body.name, rpm_limit=rpm_limit, daily_limit=daily_limit,
+        )
     return CreateKeyResponse(
         id=record.id,
         name=record.name,
@@ -72,6 +81,7 @@ async def create_api_key(
         created_at=record.created_at,
         revoked_at=record.revoked_at,
         last_used_at=record.last_used_at,
+        byok=record.byok,
         key=raw_key,
     )
 

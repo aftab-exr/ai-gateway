@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { API_BASE, gatewayApi } from "./api/client";
 import { ApiKeyManager } from "./components/ApiKeyManager";
+import { ProviderConnections } from "./components/ProviderConnections";
 import { CircuitBreakerMatrix } from "./components/CircuitBreakerMatrix";
 import { RawInput, RawButton, RawCard, StatusChip } from "./components/rawblock/Primitives";
 import { RoutingPlayground } from "./components/RoutingPlayground";
@@ -9,6 +10,7 @@ import type { HealthResponse } from "./types/gateway";
 
 const pages = [
   {id: "breakers", label: "Overview", icon: "◫", desc: "Provider health and routing"},
+  {id: "providers", label: "Providers", icon: "⊞", desc: "Connect your own API keys and discover eligible models"},
   {id: "playground", label: "Playground", icon: "›_", desc: "Test models and inspect responses"},
   {id: "usage", label: "Usage & logs", icon: "▥", desc: "Inspect requests, latency and tokens"},
   {id: "keys", label: "API keys", icon: "⌘", desc: "Create and manage client credentials"},
@@ -89,7 +91,7 @@ export function App() {
   const page=pages.find(p=>p.id===activeTab)!;
   return <div className="rb-shell">
     <aside className="sidebar">
-      <div className="rb-brand"><div className="rb-brand-mark" aria-hidden="true">G<span>↗</span></div><div><div className="rb-brand-title">Gateway</div><div className="rb-brand-sub">AI control plane</div></div></div>
+      <div className="rb-brand"><div className="rb-brand-mark" aria-hidden="true">G<span>↗</span></div><div><div className="rb-brand-title">Gateway</div><div className="rb-brand-sub">{health?.mode==="local"?"Community Lite":"AI control plane"}</div></div></div>
       <nav className="rb-nav" aria-label="Control plane sections">
         {pages.map(p=><button key={p.id} type="button" aria-current={activeTab===p.id?"page":undefined} className={`rb-nav-tab ${activeTab===p.id?"is-active":""}`} onClick={()=>setActiveTab(p.id)}><span className="nav-icon" aria-hidden="true">{p.icon}</span>{p.label}</button>)}
       </nav>
@@ -107,7 +109,8 @@ export function App() {
         {activeTab==="breakers"&&<CircuitBreakerMatrix/>}
         {activeTab==="playground"&&<RoutingPlayground gatewayKey={gatewayKey}/>}
         {activeTab==="usage"&&(adminToken?<UsageTelemetryPanel key={adminToken} adminToken={adminToken}/>:<RawCard title="Admin credentials required"><p>Enter your admin token to inspect usage and request logs.</p><RawButton onClick={()=>setSettings(true)}>Enter credentials</RawButton></RawCard>)}
-        {activeTab==="keys"&&(adminToken?<ApiKeyManager key={adminToken} adminToken={adminToken} onUseGatewayKey={raw=>{setGatewayKey(raw);setKeyDraft(raw);}}/>:<RawCard title="Admin credentials required"><p>Enter your admin token to create and revoke gateway keys.</p><RawButton onClick={()=>setSettings(true)}>Enter credentials</RawButton></RawCard>)}
+        {activeTab==="keys"&&(adminToken?<ApiKeyManager key={adminToken} adminToken={adminToken} byokEnabled={health?.byok_enabled} onUseGatewayKey={raw=>{setGatewayKey(raw);setKeyDraft(raw);}}/>:<RawCard title="Admin credentials required"><p>Enter your admin token to create and revoke gateway keys.</p><RawButton onClick={()=>setSettings(true)}>Enter credentials</RawButton></RawCard>)}
+        {activeTab==="providers"&&(gatewayKey?<ProviderConnections key={gatewayKey} gatewayKey={gatewayKey}/>:<RawCard title="Gateway client key required"><p>Create an isolated BYOK key in API keys, or enter your existing BYOK client key.</p><RawButton onClick={()=>setActiveTab("keys")}>Create key</RawButton> <RawButton onClick={()=>setSettings(true)}>Enter credentials</RawButton></RawCard>)}
         {activeTab==="connect"&&<Integrations/>}
       </main>
     </div>
