@@ -92,7 +92,7 @@ export function App() {
   const page=pages.find(p=>p.id===activeTab)!;
   return <div className="rb-shell">
     <aside className="sidebar">
-      <div className="rb-brand"><div className="rb-brand-mark" aria-hidden="true">G<span>↗</span></div><div><div className="rb-brand-title">Gateway</div><div className="rb-brand-sub">{health?.mode==="local"?"Community Lite":"AI control plane"}</div></div></div>
+      <div className="rb-brand"><img className="rb-brand-mark" src="/muxvane-mark.svg" alt="" width={38} height={38}/><div><div className="rb-brand-title">Muxvane</div><div className="rb-brand-sub">{health?.mode==="local"?"Community Lite":"AI control plane"}</div></div></div>
       <nav className="rb-nav" aria-label="Control plane sections">
         {pages.map(p=><button key={p.id} type="button" aria-current={activeTab===p.id?"page":undefined} className={`rb-nav-tab ${activeTab===p.id?"is-active":""}`} onClick={()=>setActiveTab(p.id)}><span className="nav-icon" aria-hidden="true">{p.icon}</span>{p.label}</button>)}
       </nav>

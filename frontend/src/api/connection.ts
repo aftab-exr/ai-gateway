@@ -35,7 +35,7 @@ export function exportModel(model: ModelInfo, format: ExportFormat): string {
   const output = Math.min(4096, model.max_output_tokens || 4096, Math.floor((model.context_length || 8192) / 4));
   if (format === "continue") {
     const lines = [
-      'name: "AI Gateway"',
+      'name: "Muxvane"',
       "version: 1.0.0",
       "schema: v1",
       "models:",
@@ -55,7 +55,7 @@ export function exportModel(model: ModelInfo, format: ExportFormat): string {
     return JSON.stringify({
       $schema:"https://opencode.ai/config.json",
       model:"ai-gateway/selected",
-      providers:{"ai-gateway":{name:"AI Gateway",env:["GATEWAY_API_KEY"],package:"@opencode/ai/providers/openai-compatible",
+      providers:{"ai-gateway":{name:"Muxvane",env:["GATEWAY_API_KEY"],package:"@opencode/ai/providers/openai-compatible",
         settings:{baseURL:base},models:{selected:{name:model.name||model.id,modelID:model.id}}}},
     }, null, 2);
   }

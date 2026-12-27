@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1056" height="280" viewBox="0 0 1056 280" role="img" aria-labelledby="title desc">
+  <title id="title">Muxvane — Many models. One direction.</title>
+  <desc id="desc">Two angular lanes meet to form an M, representing independent model providers joined by one routing control plane.</desc>
+  <rect width="1056" height="280" rx="24" fill="#14243A"/>
+  <g transform="translate(52 48) scale(2.875)">
+    <rect width="64" height="64" rx="14" fill="#20354E"/>
+    <path d="M11 14h10l16 17-7 7-9-10v22H11z" fill="#F1F6FC"/>
+    <path d="M33 26l11-12h9v36H43V29L33 40l-7-7z" fill="#75E2D7"/>
+  </g>
+  <g font-family="Inter,system-ui,-apple-system,BlinkMacSystemFont,Segoe UI,sans-serif">
+    <text x="269" y="129" font-size="88" letter-spacing="-4" font-weight="750" fill="#F1F6FC">Muxvane</text>
+    <text x="273" y="185" font-size="29" font-weight="450" letter-spacing=".2" fill="#75E2D7">Many models. One direction.</text>
+  </g>
+</svg>

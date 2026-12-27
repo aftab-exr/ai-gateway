@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-labelledby="title">
+  <title id="title">Muxvane</title>
+  <rect width="64" height="64" rx="14" fill="#14243A"/>
+  <path d="M11 14h10l16 17-7 7-9-10v22H11z" fill="#F1F6FC"/>
+  <path d="M33 26l11-12h9v36H43V29L33 40l-7-7z" fill="#75E2D7"/>
+</svg>
