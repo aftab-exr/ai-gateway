@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import logging
 from collections.abc import AsyncIterator
 from contextlib import AsyncExitStack, asynccontextmanager
@@ -13,11 +14,14 @@ from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from redis.asyncio import Redis
 from sqlalchemy import text
+from starlette.middleware.base import RequestResponseEndpoint
+from starlette.responses import Response
 
 from app.api.admin import router as admin_router
 from app.api.byok import router as byok_router
 from app.api.chat import router as chat_router
 from app.api.health import router as health_router
+from app.api.media import router as media_router
 from app.api.models import router as models_router
 from app.core.auth import SqlAlchemyGatewayKeyStore
 from app.core.config import Settings, get_settings, load_gateway_config
@@ -145,6 +149,35 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         ],
     )
 
+    media_slots = asyncio.Semaphore(2)
+
+    @app.middleware("http")
+    async def media_limits(request: Request, call_next: RequestResponseEndpoint) -> Response:
+        # Scope media response protection to media routes, including job polls.
+        path = request.url.path
+        is_media = path.startswith(("/v1/media/", "/v1/images/", "/v1/videos", "/v1/audio/"))
+        if not is_media:
+            return await call_next(request)
+        if request.method == "POST":
+            size = request.headers.get("content-length", "0")
+            if not size.isdigit() or int(size) > 12 * 1024 * 1024:
+                return JSONResponse(
+                    status_code=413, content={"error": {"message": "Media request too large."}}
+                )
+            if media_slots.locked():
+                return JSONResponse(
+                    status_code=429,
+                    content={"error": {"message": "Media service busy; retry later."}},
+                )
+            async with media_slots:
+                response = await call_next(request)
+        else:
+            response = await call_next(request)
+        response.headers["Cache-Control"] = "no-store"
+        response.headers["Referrer-Policy"] = "no-referrer"
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        return response
+
     app.add_exception_handler(GatewayError, handle_gateway_error)  # type: ignore[arg-type]
 
     @app.exception_handler(RequestValidationError)
@@ -165,6 +198,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(chat_router)
     app.include_router(admin_router)
     app.include_router(byok_router)
+    app.include_router(media_router)
 
     if resolved_settings.static_ui_dir:
         ui = Path(resolved_settings.static_ui_dir)

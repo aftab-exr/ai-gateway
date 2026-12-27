@@ -6,6 +6,7 @@ import { ProviderConnections } from "./components/ProviderConnections";
 import { CircuitBreakerMatrix } from "./components/CircuitBreakerMatrix";
 import { RawInput, RawButton, RawCard, StatusChip } from "./components/rawblock/Primitives";
 import { RoutingPlayground } from "./components/RoutingPlayground";
+import { MediaStudio } from "./components/MediaStudio";
 import { UsageTelemetryPanel } from "./components/UsageTelemetryPanel";
 import type { HealthResponse } from "./types/gateway";
 
@@ -13,6 +14,7 @@ const pages = [
   {id: "breakers", label: "Overview", icon: "◫", desc: "Provider health and routing"},
   {id: "providers", label: "Providers", icon: "⊞", desc: "Connect your own API keys and discover eligible models"},
   {id: "playground", label: "Playground", icon: "›_", desc: "Test models and inspect responses"},
+  {id: "media", label: "Media Studio", icon: "▷", desc: "Generate images, video, speech and transcriptions"},
   {id: "usage", label: "Usage & logs", icon: "▥", desc: "Inspect requests, latency and tokens"},
   {id: "keys", label: "API keys", icon: "⌘", desc: "Create and manage client credentials"},
   {id: "connect", label: "Integrations", icon: "↗", desc: "Connect your applications to the gateway"},
@@ -109,6 +111,7 @@ export function App() {
         </form></section>}
         {activeTab==="breakers"&&<CircuitBreakerMatrix/>}
         {activeTab==="playground"&&<RoutingPlayground gatewayKey={gatewayKey}/>}
+        {activeTab==="media"&&(gatewayKey?<MediaStudio key={gatewayKey} gatewayKey={gatewayKey} onProviders={()=>setActiveTab("providers")}/>:<RawCard title="Isolated BYOK key required"><p>Enter your BYOK gateway client key and connect supported provider accounts to start.</p><RawButton onClick={()=>setSettings(true)}>Enter credentials</RawButton> <RawButton onClick={()=>setActiveTab("providers")}>Providers</RawButton></RawCard>)}
         {activeTab==="usage"&&(adminToken?<UsageTelemetryPanel key={adminToken} adminToken={adminToken}/>:<RawCard title="Admin credentials required"><p>Enter your admin token to inspect usage and request logs.</p><RawButton onClick={()=>setSettings(true)}>Enter credentials</RawButton></RawCard>)}
         {activeTab==="keys"&&(adminToken?<ApiKeyManager key={adminToken} adminToken={adminToken} byokEnabled={health?.byok_enabled} onUseGatewayKey={raw=>{setGatewayKey(raw);setKeyDraft(raw);}}/>:<RawCard title="Admin credentials required"><p>Enter your admin token to create and revoke gateway keys.</p><RawButton onClick={()=>setSettings(true)}>Enter credentials</RawButton></RawCard>)}
         {activeTab==="providers"&&(gatewayKey?<ProviderConnections key={gatewayKey} gatewayKey={gatewayKey}/>:<RawCard title="Gateway client key required"><p>Create an isolated BYOK key in API keys, or enter your existing BYOK client key.</p><RawButton onClick={()=>setActiveTab("keys")}>Create key</RawButton> <RawButton onClick={()=>setSettings(true)}>Enter credentials</RawButton></RawCard>)}

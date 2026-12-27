@@ -3,6 +3,7 @@ from __future__ import annotations
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal
+from urllib.parse import urlsplit
 
 import yaml
 from cryptography.fernet import Fernet
@@ -90,9 +91,30 @@ class Settings(BaseSettings):
     gemini_api_key: str | None = None
     openrouter_api_key: str | None = None
     nvidia_api_key: str | None = None
+    # Private, operator-configured NIM services (Community Lite only; no cloud key forwarded).
+    nvidia_image_nim_url: str | None = None
+    nvidia_video_nim_url: str | None = None
 
     # Config path relative to backend/
     gateway_config_path: str = "config/providers.yaml"
+
+    @field_validator("nvidia_image_nim_url", "nvidia_video_nim_url")
+    @classmethod
+    def _validate_nim_url(cls, value: str | None) -> str | None:
+        if not value:
+            return None
+        parsed = urlsplit(value)
+        if (
+            parsed.scheme not in ("http", "https")
+            or not parsed.hostname
+            or parsed.username
+            or parsed.password
+            or parsed.query
+            or parsed.fragment
+            or parsed.path.rstrip("/") != "/v1"
+        ):
+            raise ValueError("Private NIM URL must be an HTTP(S) origin ending in /v1.")
+        return value.rstrip("/")
 
     @field_validator("database_url", mode="before")
     @classmethod

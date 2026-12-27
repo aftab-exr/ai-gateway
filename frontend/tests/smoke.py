@@ -28,6 +28,7 @@ def main():
         policy = "verified_free"
         playground_catalog = None
         catalog_fail = False
+        media_calls = []
         def route(r):
             nonlocal policy
             path = r.request.url.split("/api/")[1].split("?")[0]
@@ -68,6 +69,27 @@ def main():
                 data = keys[0]
             elif path == "admin/usage": data={"items":[]}
             elif path == "admin/requests": data=[]
+            elif path == "v1/media/models":
+                kind=r.request.url.split("kind=")[-1]
+                models=[{"id":f"openrouter/mock/{kind}:free","model":f"mock/{kind}:free","name":f"Mock {kind}","provider":"openrouter","kind":kind,"pricing":"catalog_free","note":"Mock test model","voices":["voice"],"formats":["wav"],"durations":[4],"resolutions":["480p"],"aspect_ratios":["1:1"],"pricing_skus":{},"local_nim":False}]
+                models.append({**models[0],"id":f"openrouter/mock/{kind}-paid","pricing":"paid"})
+                data={"data":models,"errors":{},"pricing_policy":"any"}
+            elif path == "v1/images/generations":
+                media_calls.append((path,r.request.headers,r.request.post_data_json))
+                data={"data":[{"media_type":"image/png","b64_json":"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jUq0AAAAASUVORK5CYII="}]}
+            elif path == "v1/videos":
+                media_calls.append((path,r.request.headers,r.request.post_data_json))
+                data={"id":"private-test-job","status":"queued"}
+            elif path == "v1/videos/private-test-job":
+                data={"id":"private-test-job","status":"completed","urls":[]}
+            elif path == "v1/videos/private-test-job/content":
+                return r.fulfill(content_type="video/mp4",body=b"fake-video")
+            elif path == "v1/audio/speech":
+                media_calls.append((path,r.request.headers,r.request.post_data_json))
+                return r.fulfill(content_type="audio/wav",body=b"RIFFtest")
+            elif path == "v1/audio/transcriptions":
+                media_calls.append((path,r.request.headers,r.request.post_data))
+                data={"text":"Mock transcript"}
             elif path == "v1/chat/completions":
                 sent.append(r.request.post_data_json)
                 if sent[-1]["stream"]:
@@ -215,6 +237,42 @@ def main():
         page.set_viewport_size({"width":390,"height":844})
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
         page.set_viewport_size({"width":1280,"height":900})
+        page.get_by_role("button",name="Media Studio",exact=True).click()
+        media_model=page.get_by_label("Model",exact=True)
+        expect(media_model).to_have_value("openrouter/mock/image:free")
+        page.get_by_label("Prompt",exact=True).fill("A mountain at sunrise")
+        page.get_by_role("button",name="Generate image",exact=True).click()
+        expect(page.get_by_role("img",name="Generated image")).to_be_visible()
+        assert "x-media-allow-charges" not in media_calls[-1][1]
+        media_model.select_option("openrouter/mock/image-paid")
+        expect(page.get_by_role("button",name="Generate image",exact=True)).to_be_disabled()
+        page.get_by_label("Catalog-free only").check()
+        expect(media_model).to_have_value("openrouter/mock/image:free")
+        page.get_by_label("Catalog-free only").uncheck()
+        page.get_by_role("button",name="Video",exact=False).first.click()
+        expect(media_model).to_have_value("openrouter/mock/video:free")
+        media_model.select_option("openrouter/mock/video-paid")
+        page.get_by_label("I understand this request",exact=False).check()
+        page.get_by_role("button",name="Generate video",exact=True).click()
+        expect(page.get_by_label("Private job ID (save to resume polling)")).to_have_value("private-test-job")
+        assert media_calls[-1][1]["x-media-allow-charges"]=="true"
+        expect(page.get_by_role("button",name="Generate video",exact=True)).to_be_disabled()
+        page.get_by_role("button",name="Refresh job status").click()
+        expect(page.locator("video")).to_be_visible()
+        page.get_by_role("button",name="Text to speech",exact=False).click()
+        expect(media_model).to_have_value("openrouter/mock/tts:free")
+        page.get_by_label("Text to speak").fill("Hello")
+        page.get_by_role("button",name="Generate speech",exact=True).click()
+        expect(page.locator("audio")).to_be_visible()
+        page.get_by_role("button",name="Speech to text",exact=False).click()
+        expect(media_model).to_have_value("openrouter/mock/stt:free")
+        page.get_by_label("Audio recording (up to 10 MiB)").set_input_files({"name":"sample.wav","mimeType":"audio/wav","buffer":b"sample-audio"})
+        page.get_by_role("button",name="Transcribe audio",exact=True).click()
+        expect(page.get_by_text("Mock transcript",exact=True)).to_be_visible()
+        page.screenshot(path="/tmp/muxvane-media-studio.png",full_page=True)
+        page.set_viewport_size({"width":390,"height":844})
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        page.set_viewport_size({"width":1280,"height":900})
         page.get_by_role("button",name="Usage & logs").click()
         expect(page.get_by_text("NO RECENT REQUEST LOGS AVAILABLE.")).to_be_visible()
         page.screenshot(path="/tmp/muxvane-usage.png",full_page=True)
@@ -243,6 +301,6 @@ def main():
         expect(page.get_by_text("Admin credentials required")).to_be_visible()
         assert not errors, errors
         browser.close()
-        print("PASS: health, dark mode, credentials, isolated BYOK key, provider connection, NVIDIA NIM, model filters, generic connection export, optional client exports, all client guides, catalog, policy, disconnect, searchable model picker, free routing, catalog empty/error/retry, manual model, streaming, JSON, usage, revocation, integrations, mobile, storage")
+        print("PASS: health, dark mode, credentials, isolated BYOK key, provider connection, NVIDIA NIM, model filters, generic connection export, optional client exports, all client guides, catalog, policy, disconnect, searchable model picker, free routing, catalog empty/error/retry, manual model, streaming, JSON, usage, revocation, integrations, four media modes, billing consent, video job polling, mobile, storage")
 if __name__ == "__main__":
     main()

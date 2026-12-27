@@ -99,8 +99,13 @@ def parse_catalog(provider: str, data: Any) -> list[DiscoveredModel]:
                 "imagen",
                 "veo",
                 "transcri",
+                "orpheus",
+                "nano-banana",
+                "gemini-omni",
             )
         ):
+            continue
+        if provider == "gemini" and model.endswith("-image"):
             continue
         params = row.get("supported_parameters")
         tools = "tools" in params if isinstance(params, list) else None
