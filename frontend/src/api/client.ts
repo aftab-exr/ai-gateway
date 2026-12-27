@@ -1,5 +1,9 @@
 import type {
     CreateKeyResponse,
+    ByokProvider,
+    ByokProviderStatus,
+    ByokStatus,
+    PricingPolicy,
     HealthResponse,
     KeySummary,
     ModelListResponse,
@@ -9,7 +13,7 @@ import type {
     UsageReportResponse,
   } from "../types/gateway";
   
-  const API_BASE = (import.meta.env.VITE_API_BASE_URL as string | undefined) || "http://localhost:8000";
+  export const API_BASE = ((import.meta.env.VITE_API_BASE_URL as string | undefined) || "http://localhost:8000").replace(/\/$/, "");
   
   async function parseError(res: Response): Promise<string> {
     try {
@@ -35,12 +39,35 @@ import type {
   }
   
   export const gatewayApi = {
+    byokStatus(key: string): Promise<ByokStatus> {
+      return requestJson("/v1/byok/providers", { headers: { Authorization: `Bearer ${key}` } });
+    },
+    byokRefresh(key: string): Promise<ByokStatus> {
+      return requestJson("/v1/byok/refresh", {method:"POST", headers: { Authorization: `Bearer ${key}` }});
+    },
+    byokConnect(key: string, provider: ByokProvider, secret: string): Promise<ByokProviderStatus> {
+      return requestJson(`/v1/byok/providers/${provider}`, {
+        method: "PUT", headers: {"Content-Type":"application/json", Authorization: `Bearer ${key}`},
+        body: JSON.stringify({api_key:secret}),
+      });
+    },
+    byokDisconnect(key: string, provider: ByokProvider): Promise<ByokProviderStatus> {
+      return requestJson(`/v1/byok/providers/${provider}`, {
+        method:"DELETE", headers:{Authorization:`Bearer ${key}`},
+      });
+    },
+    byokPolicy(key: string, pricing_policy: PricingPolicy): Promise<{pricing_policy:PricingPolicy}> {
+      return requestJson("/v1/byok/policy", {
+        method:"PUT",headers:{"Content-Type":"application/json",Authorization:`Bearer ${key}`},
+        body:JSON.stringify({pricing_policy}),
+      });
+    },
     getHealth(): Promise<HealthResponse> {
-      return requestJson<HealthResponse>("/health");
+      return requestJson<HealthResponse>("/health", { signal: AbortSignal.timeout(20000) });
     },
   
     getProvidersHealth(): Promise<ProvidersHealthResponse> {
-      return requestJson<ProvidersHealthResponse>("/health/providers");
+      return requestJson<ProvidersHealthResponse>("/health/providers", { signal: AbortSignal.timeout(20000) });
     },
   
     listModels(gatewayKey: string): Promise<ModelListResponse> {
@@ -57,7 +84,7 @@ import type {
   
     createKey(
       adminToken: string,
-      payload: { name: string; rpm_limit?: number; daily_limit?: number },
+      payload: { name: string; rpm_limit?: number; daily_limit?: number; byok?: boolean },
     ): Promise<CreateKeyResponse> {
       return requestJson<CreateKeyResponse>("/admin/keys", {
         method: "POST",
@@ -173,6 +200,7 @@ import type {
       let buffer = "";
       let firstTokenMs: number | null = null;
   
+      try {
       while (true) {
         const { value, done } = await reader.read();
         if (done) break;
@@ -213,10 +241,10 @@ import type {
         }
       }
   
-      params.onTelemetry({
-        ...baseTelemetry,
-        ttftMs: firstTokenMs,
-        totalLatencyMs: Math.round(performance.now() - startedAt),
-      });
+      throw new Error("Stream ended before [DONE]; response may be incomplete.");
+      } finally {
+        await reader.cancel().catch(() => {});
+        reader.releaseLock();
+      }
     },
   };

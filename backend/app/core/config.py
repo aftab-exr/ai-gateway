@@ -5,7 +5,8 @@ from pathlib import Path
 from typing import Literal
 
 import yaml
-from pydantic import BaseModel, Field, field_validator, model_validator
+from cryptography.fernet import Fernet
+from pydantic import BaseModel, Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -61,6 +62,11 @@ class Settings(BaseSettings):
         extra="ignore",
     )
 
+    gateway_mode: Literal["server", "local"] = "server"
+    byok_encryption_key: SecretStr | None = None
+    static_ui_dir: str | None = None
+    model_cache_seconds: int = Field(default=300, ge=15, le=3600)
+
     environment: Literal["development", "staging", "production"] = "development"
     app_name: str = "AI Gateway"
     log_level: str = "INFO"
@@ -109,6 +115,13 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def _validate_production_readiness(self) -> Settings:
+        if self.byok_encryption_key is not None:
+            try:
+                Fernet(self.byok_encryption_key.get_secret_value().encode())
+            except (ValueError, TypeError) as exc:
+                raise ValueError("BYOK_ENCRYPTION_KEY must be a valid Fernet key.") from exc
+        if self.gateway_mode == "local" and not self.database_url.startswith("sqlite+aiosqlite:"):
+            raise ValueError("Local mode requires a sqlite+aiosqlite DATABASE_URL.")
         if self.environment == "production":
             token = self.admin_token.strip()
             if token.lower() in _FORBIDDEN_PROD_TOKENS or len(token) < 24:
@@ -117,16 +130,26 @@ class Settings(BaseSettings):
                     "and not a default/placeholder token."
                 )
 
-            if not any([self.groq_api_key, self.gemini_api_key, self.openrouter_api_key]):
+            if not any(
+                [
+                    self.groq_api_key,
+                    self.gemini_api_key,
+                    self.openrouter_api_key,
+                    self.byok_encryption_key,
+                ]
+            ):
                 raise ValueError(
-                    "ENVIRONMENT=production requires at least one upstream provider API key "
-                    "(GROQ_API_KEY, GEMINI_API_KEY, or OPENROUTER_API_KEY)."
+                    "Production requires a configured provider key or BYOK_ENCRYPTION_KEY."
                 )
 
-            if "localhost" in self.database_url or "127.0.0.1" in self.database_url:
+            if self.gateway_mode == "server" and (
+                "localhost" in self.database_url or "127.0.0.1" in self.database_url
+            ):
                 raise ValueError("ENVIRONMENT=production cannot use localhost DATABASE_URL.")
 
-            if "localhost" in self.redis_url or "127.0.0.1" in self.redis_url:
+            if self.gateway_mode == "server" and (
+                "localhost" in self.redis_url or "127.0.0.1" in self.redis_url
+            ):
                 raise ValueError("ENVIRONMENT=production cannot use localhost REDIS_URL.")
 
         return self

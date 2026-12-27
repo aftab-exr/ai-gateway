@@ -1,0 +1,19 @@
+services:
+  gateway:
+    build:
+      context: .
+      dockerfile: Dockerfile.local
+    env_file: .env.local
+    environment:
+      GATEWAY_MODE: local
+      ENVIRONMENT: production
+      DATABASE_URL: sqlite+aiosqlite:////data/gateway.db
+      STATIC_UI_DIR: /app/ui
+      ALLOWED_ORIGINS: http://localhost:8000,http://127.0.0.1:8000
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - local_gateway_data:/data
+    restart: unless-stopped
+volumes:
+  local_gateway_data:

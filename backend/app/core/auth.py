@@ -4,14 +4,14 @@ from datetime import UTC, datetime
 from typing import Annotated, Protocol
 
 from fastapi import Depends, Header, Request
-from sqlalchemy import select, update
+from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.core.config import Settings
 from app.core.errors import GatewayError
-from app.core.ratelimit import RedisRateLimiter
+from app.core.ratelimit import RateLimiter
 from app.core.security import constant_time_equals, generate_gateway_key, hash_api_key
-from app.db.models import GatewayKey
+from app.db.models import ByokProfile, GatewayKey, ProviderCredential
 
 
 @dataclass(frozen=True)
@@ -24,6 +24,7 @@ class AuthenticatedKey:
     created_at: datetime
     revoked_at: datetime | None
     last_used_at: datetime | None
+    byok: bool = False
 
 
 class GatewayKeyStore(Protocol):
@@ -33,6 +34,7 @@ class GatewayKeyStore(Protocol):
         name: str,
         rpm_limit: int,
         daily_limit: int,
+        byok: bool = False,
     ) -> tuple[AuthenticatedKey, str]: ...
 
     async def list_keys(self) -> list[AuthenticatedKey]: ...
@@ -49,7 +51,7 @@ class SqlAlchemyGatewayKeyStore:
         self.session_factory = session_factory
 
     @staticmethod
-    def _to_record(row: GatewayKey) -> AuthenticatedKey:
+    def _to_record(row: GatewayKey, byok: bool = False) -> AuthenticatedKey:
         return AuthenticatedKey(
             id=row.id,
             name=row.name,
@@ -59,6 +61,7 @@ class SqlAlchemyGatewayKeyStore:
             created_at=row.created_at,
             revoked_at=row.revoked_at,
             last_used_at=row.last_used_at,
+            byok=byok,
         )
 
     async def create_key(
@@ -67,6 +70,7 @@ class SqlAlchemyGatewayKeyStore:
         name: str,
         rpm_limit: int,
         daily_limit: int,
+        byok: bool = False,
     ) -> tuple[AuthenticatedKey, str]:
         generated = generate_gateway_key()
         row = GatewayKey(
@@ -78,26 +82,34 @@ class SqlAlchemyGatewayKeyStore:
         )
         async with self.session_factory() as session:
             session.add(row)
+            await session.flush()
+            if byok:
+                session.add(ByokProfile(key_id=row.id))
             await session.commit()
             await session.refresh(row)
-        return self._to_record(row), generated.raw_key
+        return self._to_record(row, byok), generated.raw_key
 
     async def list_keys(self) -> list[AuthenticatedKey]:
         async with self.session_factory() as session:
             stmt = select(GatewayKey).order_by(GatewayKey.created_at.desc())
             rows = (await session.scalars(stmt)).all()
-        return [self._to_record(r) for r in rows]
+            isolated = set((await session.scalars(select(ByokProfile.key_id))).all())
+        return [self._to_record(r, r.id in isolated) for r in rows]
 
     async def revoke_key(self, key_id: uuid.UUID) -> AuthenticatedKey | None:
         async with self.session_factory() as session:
             row = await session.get(GatewayKey, key_id)
             if row is None:
                 return None
+            profile = await session.get(ByokProfile, key_id)
             if row.revoked_at is None:
                 row.revoked_at = datetime.now(UTC)
+                await session.execute(
+                    delete(ProviderCredential).where(ProviderCredential.key_id == key_id)
+                )
                 await session.commit()
                 await session.refresh(row)
-            return self._to_record(row)
+            return self._to_record(row, profile is not None)
 
     async def get_by_raw_key(self, raw_key: str) -> AuthenticatedKey | None:
         candidate_hash = hash_api_key(raw_key)
@@ -108,7 +120,8 @@ class SqlAlchemyGatewayKeyStore:
                 return None
             if not constant_time_equals(row.key_hash, candidate_hash):
                 return None
-            return self._to_record(row)
+            profile = await session.get(ByokProfile, row.id)
+            return self._to_record(row, profile is not None)
 
     async def touch_last_used(self, key_id: uuid.UUID) -> None:
         async with self.session_factory() as session:
@@ -174,7 +187,7 @@ async def require_gateway_key(
             code="invalid_api_key",
         )
 
-    rate_limiter: RedisRateLimiter | None = getattr(request.app.state, "rate_limiter", None)
+    rate_limiter: RateLimiter | None = getattr(request.app.state, "rate_limiter", None)
     if rate_limiter is not None:
         decision = await rate_limiter.check_and_consume(
             str(key_record.id),

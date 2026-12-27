@@ -34,6 +34,7 @@ class _StoredKeyRecord:
     created_at: datetime
     revoked_at: datetime | None = None
     last_used_at: datetime | None = None
+    byok: bool = False
 
     def to_authenticated_key(self) -> AuthenticatedKey:
         return AuthenticatedKey(
@@ -45,6 +46,7 @@ class _StoredKeyRecord:
             created_at=self.created_at,
             revoked_at=self.revoked_at,
             last_used_at=self.last_used_at,
+            byok=self.byok,
         )
 
 
@@ -91,6 +93,7 @@ class InMemoryGatewayKeyStore:
         name: str,
         rpm_limit: int = 60,
         daily_limit: int = 1000,
+        byok: bool = False,
     ) -> tuple[_StoredKeyRecord, str]:
         raw_key = f"gw_live_{secrets.token_urlsafe(24)}"
         record = self.seed_raw_key(
@@ -99,6 +102,7 @@ class InMemoryGatewayKeyStore:
             rpm_limit=rpm_limit,
             daily_limit=daily_limit,
         )
+        record.byok = byok
         return record, raw_key
 
     async def lookup_by_hash(self, key_hash: str) -> AuthenticatedKey | None:

@@ -77,6 +77,7 @@ class UsageStore(Protocol):
 class SqlAlchemyUsageStore:
     def __init__(self, session_factory: async_sessionmaker[AsyncSession]) -> None:
         self.session_factory = session_factory
+        self.sqlite = bool(session_factory.kw["bind"].dialect.name == "sqlite")
 
     async def persist_entry(self, entry: RequestLogEntry) -> None:
         async with self.session_factory() as session:
@@ -129,8 +130,9 @@ class SqlAlchemyUsageStore:
         if group_by == "model":
             group_expr = func.coalesce(RequestLog.served_model, RequestLog.requested_model)
         elif group_by == "day":
-            group_expr = func.to_char(
-                func.timezone("UTC", RequestLog.created_at), "YYYY-MM-DD"
+            group_expr = (
+                func.strftime("%Y-%m-%d", RequestLog.created_at) if self.sqlite
+                else func.to_char(func.timezone("UTC", RequestLog.created_at), "YYYY-MM-DD")
             )
         else:
             group_expr = func.coalesce(RequestLog.served_provider, "none")

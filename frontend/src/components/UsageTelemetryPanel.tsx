@@ -198,7 +198,7 @@ export function UsageTelemetryPanel({ adminToken }: Props) {
                   </tr>
                   {isExpanded && (
                     <tr>
-                      <td colSpan={8} style={{ background: "#f7f7f7", padding: "12px" }}>
+                      <td colSpan={8} className="trace-detail">
                         <div style={{ fontWeight: 800, marginBottom: "8px" }}>
                           REQUEST ID: {r.request_id}
                         </div>
@@ -209,15 +209,7 @@ export function UsageTelemetryPanel({ adminToken }: Props) {
                             {r.attempt_details.map((att) => (
                               <div
                                 key={att.attempt_no}
-                                style={{
-                                  border: "2px solid #000000",
-                                  background: "#ffffff",
-                                  padding: "8px 10px",
-                                  display: "flex",
-                                  flexWrap: "wrap",
-                                  justifyContent: "space-between",
-                                  gap: "8px",
-                                }}
+                                className="trace-attempt"
                               >
                                 <span>
                                   <strong>#{att.attempt_no}</strong> {att.provider}/{att.model}

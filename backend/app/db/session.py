@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from sqlalchemy import event
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
     AsyncSession,
@@ -14,6 +15,19 @@ class Base(DeclarativeBase):
 
 
 def build_async_engine(database_url: str, *, echo: bool = False) -> AsyncEngine:
+    if database_url.startswith("sqlite+aiosqlite:"):
+        engine = create_async_engine(database_url, echo=echo, connect_args={"timeout": 15})
+
+        @event.listens_for(engine.sync_engine, "connect")
+        def _sqlite_pragmas(connection: object, _: object) -> None:
+            # SQLAlchemy provides a DBAPI-compatible adapter for aiosqlite.
+            cursor = connection.cursor()  # type: ignore[attr-defined]
+            cursor.execute("PRAGMA foreign_keys=ON")
+            cursor.execute("PRAGMA journal_mode=WAL")
+            cursor.close()
+
+        return engine
+
     return create_async_engine(
         database_url,
         echo=echo,

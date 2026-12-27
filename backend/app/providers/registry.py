@@ -25,14 +25,20 @@ def _resolve_api_key(env_name: str, settings: Settings) -> str | None:
 
 def build_provider_registry(
     gateway_config: GatewayConfig,
-    settings: Settings,
+    settings: Settings | None,
     http_client: httpx.AsyncClient,
+    *, credentials: dict[str, str] | None = None,
 ) -> dict[str, Provider]:
     registry: dict[str, Provider] = {}
 
     for name, cfg in gateway_config.providers.items():
-        api_key = _resolve_api_key(cfg.api_key_env, settings)
+        api_key = (
+            credentials.get(name) if credentials is not None else
+            _resolve_api_key(cfg.api_key_env, settings) if settings is not None else None
+        )
         if not api_key:
+            if credentials is not None:
+                continue
             logger.warning(
                 "Skipping provider '%s': missing API key in env '%s'",
                 name,

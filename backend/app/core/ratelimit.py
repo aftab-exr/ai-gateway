@@ -59,9 +59,7 @@ return {1, 0, 0, math.max(0, rpm_limit - new_rpm), math.max(0, daily_limit - new
 
 def seconds_until_utc_midnight(now: datetime | None = None) -> int:
     current = now or datetime.now(UTC)
-    next_midnight = (current + timedelta(days=1)).replace(
-        hour=0, minute=0, second=0, microsecond=0
-    )
+    next_midnight = (current + timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)
     return max(1, math.ceil((next_midnight - current).total_seconds()))
 
 
@@ -121,3 +119,53 @@ class RedisRateLimiter:
             rpm_remaining=rpm_remaining,
             daily_remaining=daily_remaining,
         )
+
+
+class RateLimiter(Protocol):
+    async def check_and_consume(
+        self,
+        key_id: str,
+        *,
+        rpm_limit: int,
+        daily_limit: int,
+    ) -> RateLimitDecision: ...
+
+
+class MemoryRateLimiter:
+    """Single-process limiter with the same fixed UTC windows as Redis."""
+
+    def __init__(self) -> None:
+        self.minute: dict[str, int] = {}
+        self.daily: dict[str, int] = {}
+        self.minute_bucket = -1
+        self.day_bucket = ""
+
+    async def check_and_consume(
+        self,
+        key_id: str,
+        *,
+        rpm_limit: int,
+        daily_limit: int,
+    ) -> RateLimitDecision:
+        now = datetime.now(UTC)
+        minute_bucket = int(now.timestamp() // 60)
+        day_bucket = now.date().isoformat()
+        if minute_bucket != self.minute_bucket:
+            self.minute.clear()
+            self.minute_bucket = minute_bucket
+        if day_bucket != self.day_bucket:
+            self.daily.clear()
+            self.day_bucket = day_bucket
+        rpm = self.minute.get(key_id, 0)
+        day = self.daily.get(key_id, 0)
+        rpm_left = max(0, rpm_limit - rpm)
+        day_left = max(0, daily_limit - day)
+        if not rpm_left:
+            return RateLimitDecision(False, 60 - now.second, "rpm_limit_exceeded", 0, day_left)
+        if not day_left:
+            return RateLimitDecision(
+                False, seconds_until_utc_midnight(now), "daily_quota_exceeded", rpm_left, 0
+            )
+        self.minute[key_id] = rpm + 1
+        self.daily[key_id] = day + 1
+        return RateLimitDecision(True, None, None, rpm_left - 1, day_left - 1)

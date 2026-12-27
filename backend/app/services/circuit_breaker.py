@@ -25,6 +25,7 @@ class ProviderBreakerStatus:
     success_count: int
     failure_count: int
 
+
 class AsyncRedisLike(Protocol):
     def hgetall(self, name: str) -> Awaitable[dict[Any, Any]]: ...
 
@@ -195,4 +196,92 @@ class RedisCircuitBreaker:
             last_error_at=decoded.get("last_error_at"),
             success_count=int(decoded.get("success_total", 0)),
             failure_count=int(decoded.get("failure_total", 0)),
+        )
+
+
+@dataclass
+class _MemoryState:
+    state: BreakerState = BreakerState.CLOSED
+    consecutive: int = 0
+    successes: int = 0
+    failures: int = 0
+    open_until: float = 0
+    last_error: str | None = None
+    probe_until: float = 0
+    probes: int = 0
+
+
+class MemoryCircuitBreaker:
+    """Single-worker breaker; in-flight probe leases recover from cancellation."""
+
+    def __init__(self, config: BreakerConfig, probe_seconds: float = 120) -> None:
+        self.config = config
+        self.probe_seconds = probe_seconds
+        self.states: dict[str, _MemoryState] = {}
+
+    def _get(self, provider: str) -> _MemoryState:
+        return self.states.setdefault(provider, _MemoryState())
+
+    async def is_open(self, provider: str) -> bool:
+        st = self._get(provider)
+        now = time.time()
+        if st.state == BreakerState.CLOSED:
+            return False
+        if st.state == BreakerState.OPEN:
+            if now < st.open_until:
+                return True
+            st.state = BreakerState.HALF_OPEN
+            st.probes = 0
+        if now >= st.probe_until:
+            st.probes = 0
+        if st.probes >= self.config.half_open_max_calls:
+            return True
+        st.probes += 1
+        st.probe_until = now + self.probe_seconds
+        return False
+
+    async def record_success(self, provider: str) -> None:
+        st = self._get(provider)
+        st.successes += 1
+        st.consecutive = 0
+        st.state = BreakerState.CLOSED
+        st.probes = 0
+
+    async def record_failure(
+        self,
+        provider: str,
+        *,
+        retry_after_seconds: int | None = None,
+    ) -> None:
+        st = self._get(provider)
+        st.failures += 1
+        st.consecutive += 1
+        st.last_error = datetime.now(UTC).isoformat()
+        if (
+            st.state == BreakerState.HALF_OPEN
+            or st.consecutive >= self.config.failure_threshold
+            or retry_after_seconds is not None
+        ):
+            st.state = BreakerState.OPEN
+            st.open_until = time.time() + (
+                retry_after_seconds if retry_after_seconds is not None else self.config.open_seconds
+            )
+            st.probes = 0
+
+    async def get_status(self, provider: str, *, configured: bool) -> ProviderBreakerStatus:
+        st = self.states.get(provider, _MemoryState())
+        state = st.state
+        if state == BreakerState.OPEN and time.time() >= st.open_until:
+            state = BreakerState.HALF_OPEN
+        return ProviderBreakerStatus(
+            provider,
+            configured,
+            state,
+            st.consecutive,
+            datetime.fromtimestamp(st.open_until, UTC).isoformat()
+            if state == BreakerState.OPEN
+            else None,
+            st.last_error,
+            st.successes,
+            st.failures,
         )

@@ -1,152 +1,41 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { gatewayApi } from "../api/client";
 import type { ProviderHealthItem } from "../types/gateway";
 import { RawButton, RawCard, StatusChip } from "./rawblock/Primitives";
 
 export function CircuitBreakerMatrix() {
-  const [providers, setProviders] = useState<ProviderHealthItem[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [lastUpdated, setLastUpdated] = useState<string>("--:--:--");
-
-  const refresh = useCallback(async () => {
-    try {
-      const data = await gatewayApi.getProvidersHealth();
-      setProviders(data.providers);
-      setError(null);
-      setLastUpdated(new Date().toLocaleTimeString());
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to fetch provider telemetry");
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    void refresh();
-    const id = window.setInterval(() => {
-      void refresh();
-    }, 3000);
-    return () => window.clearInterval(id);
-  }, [refresh]);
-
-  const activeCount = providers.filter((p) => p.configured).length;
-  const openCount = providers.filter((p) => p.breaker_state === "open").length;
-
-  return (
-    <div style={{ display: "flex", flexDirection: "column", gap: "20px" }}>
-      <div className="rb-grid-4">
-        <div className="rb-kpi">
-          <div className="rb-kpi-label">Configured Providers</div>
-          <div className="rb-kpi-value">
-            {activeCount} / {providers.length}
-          </div>
-        </div>
-        <div className="rb-kpi">
-          <div className="rb-kpi-label">Open Circuit Breakers</div>
-          <div className="rb-kpi-value" style={{ color: openCount > 0 ? "var(--rb-red)" : "inherit" }}>
-            {openCount}
-          </div>
-        </div>
-        <div className="rb-kpi">
-          <div className="rb-kpi-label">Polling Interval</div>
-          <div className="rb-kpi-value">3.0s</div>
-        </div>
-        <div className="rb-kpi">
-          <div className="rb-kpi-label">Last Sync</div>
-          <div className="rb-kpi-value" style={{ fontSize: "22px" }}>
-            {lastUpdated}
-          </div>
-        </div>
-      </div>
-
-      {error && <div className="rb-banner rb-banner--error">ERROR // {error}</div>}
-
-      <RawCard
-        title="Upstream Provider Circuit Breaker Matrix"
-        subtitle="Redis atomic state machine (CLOSED -> OPEN -> HALF_OPEN)"
-        heavy
-        invertedHeader
-        rightSlot={
-          <RawButton size="sm" onClick={() => void refresh()}>
-            SYNC NOW
-          </RawButton>
-        }
-      >
-        {loading && providers.length === 0 ? (
-          <div>LOADING PROVIDER TELEMETRY...</div>
-        ) : (
-          <div className="rb-grid-3">
-            {providers.map((p) => {
-              const tone =
-                p.breaker_state === "open"
-                  ? "open"
-                  : p.breaker_state === "half_open"
-                    ? "half_open"
-                    : "closed";
-
-              return (
-                <div
-                  key={p.provider}
-                  style={{
-                    border: "3px solid #000000",
-                    padding: "16px",
-                    background: p.configured ? "#ffffff" : "#f4f4f4",
-                    display: "flex",
-                    flexDirection: "column",
-                    gap: "12px",
-                  }}
-                >
-                  <div
-                    style={{
-                      display: "flex",
-                      justifyContent: "space-between",
-                      alignItems: "center",
-                      borderBottom: "3px solid #000000",
-                      paddingBottom: "10px",
-                    }}
-                  >
-                    <h4 style={{ fontSize: "18px", fontWeight: 700 }}>{p.provider}</h4>
-                    <StatusChip
-                      tone={p.configured ? tone : "muted"}
-                      label={p.configured ? p.breaker_state.toUpperCase() : "UNCONFIGURED"}
-                    />
-                  </div>
-
-                  <div
-                    style={{
-                      display: "grid",
-                      gridTemplateColumns: "1fr 1fr",
-                      gap: "10px",
-                    }}
-                  >
-                    <div style={{ border: "2px solid #000000", padding: "8px" }}>
-                      <div style={{ fontSize: "10px", fontWeight: 800 }}>FAILURES</div>
-                      <div style={{ fontSize: "20px", fontWeight: 800 }}>{p.failure_count}</div>
-                    </div>
-                    <div style={{ border: "2px solid #000000", padding: "8px" }}>
-                      <div style={{ fontSize: "10px", fontWeight: 800 }}>SUCCESSES</div>
-                      <div style={{ fontSize: "20px", fontWeight: 800 }}>{p.success_count}</div>
-                    </div>
-                  </div>
-
-                  <div style={{ fontSize: "11px", fontWeight: 700 }}>
-                    {p.breaker_state === "open" && p.retry_after_seconds !== null ? (
-                      <span style={{ color: "var(--rb-red)" }}>
-                        COOLDOWN ACTIVE: RETRY IN {p.retry_after_seconds}s
-                      </span>
-                    ) : p.configured ? (
-                      <span>READY FOR ROUTING TRAFFIC</span>
-                    ) : (
-                      <span>SET API KEY IN .ENV TO ENABLE</span>
-                    )}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        )}
-      </RawCard>
+  const [providers,setProviders]=useState<ProviderHealthItem[]>([]);
+  const [loading,setLoading]=useState(true);
+  const [error,setError]=useState<string|null>(null);
+  const [lastUpdated,setLastUpdated]=useState("—");
+  const pending=useRef(false);
+  const refresh=useCallback(async()=>{
+    if(pending.current)return;
+    pending.current=true;
+    try {const data=await gatewayApi.getProvidersHealth();setProviders(data.providers);setError(null);setLastUpdated(new Date().toLocaleTimeString());}
+    catch(err){setError(err instanceof Error?err.message:"Unable to load providers");}
+    finally{setLoading(false);pending.current=false;}
+  },[]);
+  useEffect(()=>{void refresh();const id=window.setInterval(refresh,5000);return()=>window.clearInterval(id);},[refresh]);
+  const active=providers.filter(p=>p.configured);
+  const closed=active.filter(p=>p.breaker_state==="closed").length;
+  const open=active.filter(p=>p.breaker_state==="open").length;
+  const value=(v:string|number)=>loading||error?"—":v;
+  return <div style={{display:"grid",gap:20}}>
+    <div className="rb-grid-4">
+      {[["Configured providers",value(active.length+" / "+providers.length)],["Closed circuits",value(closed)],["Open circuits",value(open)],["Last refreshed",lastUpdated]].map(([label,v])=><div className="rb-kpi" key={label}><div className="rb-kpi-label">{label}</div><div className="rb-kpi-value">{v}</div></div>)}
     </div>
-  );
+    {error&&<div className="rb-banner rb-banner--error" role="alert">Provider telemetry unavailable. {error}</div>}
+    <RawCard title="Shared server providers" subtitle="Server-wide circuits, not isolated BYOK accounts. See Providers for your own connections." rightSlot={<RawButton size="sm" onClick={()=>void refresh()}>↻ Refresh</RawButton>}>
+      {loading?<div className="rb-grid-3" role="status" aria-label="Loading providers">{[0,1,2].map(i=><div key={i} className="skeleton"/>)}</div>:providers.length===0?<p>{error?"Try refreshing when the backend is available.":"No providers returned."}</p>:<div className="rb-grid-3">{providers.map(p=>{
+        const tone=p.breaker_state==="open"?"open":p.breaker_state==="half_open"?"half_open":"closed";
+        const retry=p.open_until==null?null:Math.max(0,Math.ceil((Date.parse(p.open_until)-Date.now())/1000));
+        return <article className="provider-card" key={p.provider}><div className="provider-head"><h4>{p.provider}</h4><StatusChip tone={p.configured?tone:"muted"} label={!p.configured?"Not configured":p.breaker_state.replace("_"," ")}/></div>
+          <div className="provider-metrics"><div><span>Successes</span><strong>{p.success_count}</strong></div><div><span>Failures</span><strong>{p.failure_count}</strong></div></div>
+          <div className="provider-note">{!p.configured?"Configure the provider API key on the server.":p.breaker_state==="open"?retry==null?"Circuit open":`Cooldown · retry in ${retry}s`:p.breaker_state==="half_open"?"Recovery probe in progress":"Eligible for routing"}</div>
+        </article>;
+      })}</div>}
+    </RawCard>
+    <RawCard title="Connect an application" subtitle="One endpoint for all configured providers"><div className="copy-row"><span className="rb-chip rb-chip--blue">POST</span><code>/v1/chat/completions</code></div><p>Create a client API key, then use the Integrations page to copy an SDK example.</p></RawCard>
+  </div>;
 }

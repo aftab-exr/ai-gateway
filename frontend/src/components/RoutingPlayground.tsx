@@ -25,14 +25,18 @@ export function RoutingPlayground({ gatewayKey }: Props) {
   const abortRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
+    setModels([]);
     if (!gatewayKey.trim()) return;
+    let active = true;
     gatewayApi
       .listModels(gatewayKey.trim())
-      .then((res) => setModels(res.data))
+      .then((res) => { if (active) setModels(res.data); })
       .catch(() => {
         // user can still type any model alias manually
       });
+    return () => { active = false; };
   }, [gatewayKey]);
+  useEffect(() => () => abortRef.current?.abort(), []);
 
   const handleSend = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -57,23 +61,24 @@ export function RoutingPlayground({ gatewayKey }: Props) {
         model: model.trim() || "auto",
         prompt,
         systemPrompt,
-        temperature: Number(temperature) || 0.2,
+        temperature: Number(temperature),
         stream,
         signal: controller.signal,
-        onToken: (chunk) => setOutput((prev) => prev + chunk),
-        onTelemetry: (meta) => setTelemetry(meta),
+        onToken: (chunk) => { if (abortRef.current === controller) setOutput((prev) => prev + chunk); },
+        onTelemetry: (meta) => { if (abortRef.current === controller) setTelemetry(meta); },
       });
     } catch (err) {
-      if ((err as Error).name !== "AbortError") {
+      if (abortRef.current === controller && (err as Error).name !== "AbortError") {
         setError(err instanceof Error ? err.message : "Completion request failed");
       }
     } finally {
-      setRunning(false);
+      if (abortRef.current === controller) { setRunning(false); abortRef.current = null; }
     }
   };
 
   const handleAbort = () => {
     abortRef.current?.abort();
+    abortRef.current = null;
     setRunning(false);
   };
 

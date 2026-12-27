@@ -8,6 +8,7 @@ from email.utils import parsedate_to_datetime
 from typing import Any
 
 import httpx
+from pydantic import ValidationError
 
 from app.providers.base import Provider, ProviderError, ProviderErrorKind
 from app.schemas.openai import (
@@ -101,6 +102,17 @@ class OpenAICompatibleProvider(Provider):
             payload["top_p"] = req.top_p
         if req.stop is not None:
             payload["stop"] = req.stop
+        # Forward supported Chat Completions controls instead of silently
+        # dropping tool definitions or structured response options.
+        for field in (
+            "tools", "tool_choice", "parallel_tool_calls", "response_format",
+            "max_completion_tokens",
+        ):
+            value = getattr(req, field)
+            if value is not None:
+                payload[field] = value
+        if stream and req.stream_options is not None:
+            payload["stream_options"] = req.stream_options
         return payload
 
     def _classify_http_error(
@@ -125,6 +137,8 @@ class OpenAICompatibleProvider(Provider):
             snippet = raw_body.decode("utf-8", errors="replace").strip()
             if snippet:
                 message = snippet[:300]
+
+        message = message.replace(self.api_key, "[redacted]") if self.api_key else message
 
         if status_code == 429:
             return ProviderError(
@@ -197,10 +211,9 @@ class OpenAICompatibleProvider(Provider):
             choices.append(
                 Choice(
                     index=int(item.get("index", idx)),
-                    message=ChatMessage(
-                        role=str(msg.get("role", "assistant")),
-                        content=str(msg.get("content") or ""),
-                    ),
+                    message=ChatMessage.model_validate({
+                        **msg, "role": msg.get("role") or "assistant",
+                    }),
                     finish_reason=item.get("finish_reason") or "stop",
                 )
             )
@@ -294,7 +307,8 @@ class OpenAICompatibleProvider(Provider):
                         )
                         raise ProviderError(
                             kind=ProviderErrorKind.UNAVAILABLE,
-                            message=err_msg,
+                            message=(err_msg.replace(self.api_key, "[redacted]")
+                                     if self.api_key else err_msg),
                             provider=self.name,
                         )
 
@@ -305,10 +319,7 @@ class OpenAICompatibleProvider(Provider):
                         chunk_choices.append(
                             ChunkChoice(
                                 index=int(item.get("index", idx)),
-                                delta=DeltaMessage(
-                                    role=delta.get("role"),
-                                    content=delta.get("content"),
-                                ),
+                                delta=DeltaMessage.model_validate(delta),
                                 finish_reason=item.get("finish_reason"),
                             )
                         )
@@ -334,6 +345,12 @@ class OpenAICompatibleProvider(Provider):
                     )
         except ProviderError:
             raise
+        except (ValidationError, ValueError, TypeError, AttributeError) as exc:
+            raise ProviderError(
+                kind=ProviderErrorKind.UNAVAILABLE,
+                message="Invalid upstream streaming response",
+                provider=self.name,
+            ) from exc
         except httpx.TimeoutException as exc:
             raise ProviderError(
                 kind=ProviderErrorKind.UNAVAILABLE,
