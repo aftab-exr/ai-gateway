@@ -1,6 +1,9 @@
 export interface HealthResponse {
     status: string;
-    version: string;
+    service: string;
+    configured_providers: string[];
+    postgres?: string;
+    redis?: string;
   }
   
   export interface ProviderHealthItem {
@@ -9,8 +12,8 @@ export interface HealthResponse {
     breaker_state: "closed" | "open" | "half_open" | string;
     failure_count: number;
     success_count: number;
-    open_until_epoch: number | null;
-    retry_after_seconds: number | null;
+    open_until: string | null;
+    consecutive_failures: number;
   }
   
   export interface ProvidersHealthResponse {

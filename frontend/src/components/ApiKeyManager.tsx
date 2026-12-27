@@ -59,7 +59,7 @@ export function ApiKeyManager({ adminToken, onUseGatewayKey }: Props) {
   };
 
   const handleRevoke = async (keyId: string) => {
-    if (!adminToken.trim()) return;
+    if (!adminToken.trim() || !window.confirm("Revoke this key? Clients using it will stop working.")) return;
     try {
       await gatewayApi.revokeKey(adminToken.trim(), keyId);
       await loadKeys();
@@ -87,8 +87,7 @@ export function ApiKeyManager({ adminToken, onUseGatewayKey }: Props) {
               variant="blue"
               size="sm"
               onClick={() => {
-                void navigator.clipboard.writeText(newlyCreatedKey);
-                setCopied(true);
+                void navigator.clipboard.writeText(newlyCreatedKey).then(() => setCopied(true)).catch(() => setError("Clipboard unavailable. Copy the key manually."));
               }}
             >
               {copied ? "COPIED" : "COPY SECRET"}

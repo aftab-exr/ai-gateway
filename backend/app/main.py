@@ -124,6 +124,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],
+        expose_headers=[
+            "X-Request-Id", "X-Gateway-Provider", "X-Gateway-Model",
+            "X-Gateway-Attempts", "X-Gateway-Fallback", "Retry-After",
+        ],
     )
 
     app.add_exception_handler(GatewayError, handle_gateway_error)  # type: ignore[arg-type]

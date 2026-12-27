@@ -149,17 +149,17 @@ providers:
 aliases:
   auto:
     - { provider: groq, model: openai/gpt-oss-120b }
-    - { provider: gemini, model: gemini-2.5-flash }
     - { provider: openrouter, model: openrouter/free }
+    - { provider: gemini, model: gemini-2.5-flash }
   fast:
     - { provider: groq, model: openai/gpt-oss-20b }
-    - { provider: gemini, model: gemini-2.5-flash-lite }
     - { provider: openrouter, model: openrouter/free }
+    - { provider: gemini, model: gemini-2.5-flash-lite }
   smart:
     - { provider: groq, model: openai/gpt-oss-120b }
     - { provider: groq, model: qwen/qwen3.8-27b }
-    - { provider: gemini, model: gemini-2.5-pro }
     - { provider: openrouter, model: openrouter/free }
+    - { provider: gemini, model: gemini-2.5-pro }
 
 resilience:
   max_attempts: 3
@@ -229,7 +229,7 @@ make lint && make test
 
 * **`ruff check .`** — Enforces formatting and lint rules.
 * **`mypy app`** — Strict static type verification across all 32 backend modules.
-* **`pytest -v`** — Runs all 32 unit and integration tests (auth lifecycle, Redis Lua rate limiting, 429/5xx/timeout fallback, circuit breaker transitions, SSE pre-first-chunk fallback, client disconnect cleanup, and usage aggregation).
+* **`pytest -v`** — Runs the unit and integration tests (auth lifecycle, Redis Lua rate limiting, 429/5xx/timeout fallback, circuit breaker transitions, SSE pre-first-chunk fallback, client disconnect cleanup, and usage aggregation).
 
 ### 3. Run the Concurrency & Fault-Injection Benchmark
 
@@ -269,3 +269,57 @@ curl -X POST https://<your-service>.onrender.com/admin/keys \
   -H "Content-Type: application/json" \
   -d '{"name": "prod-app", "rpm_limit": 60, "daily_limit": 2000}'
 ```
+### Coding and application integrations
+
+For the Render blueprint currently in this repository, the API base URL is
+`https://ai-gateway-api-vezd.onrender.com/v1`. If Render assigns a different
+service URL, use that actual URL and update the frontend's `/api/*` rewrite.
+Check `/health` returns HTTP 200 before minting a key. The UI's Integrations
+page shows the configured browser-facing base URL and cURL/Python examples.
+
+Create an individual gateway key for each app or coding client. Keep the admin
+token and upstream API keys server-side; enter the admin token only in the
+control plane or a trusted admin script. Set `GATEWAY_API_KEY` privately in the
+client's environment. The frontend no longer stores credentials across reloads.
+
+Use an OpenAI-compatible **Chat Completions** client, its custom base URL option,
+and an alias or explicit `provider/model`. Tool definitions, tool results,
+tool-call responses and streaming tool deltas are supported by the adapter
+when the chosen upstream model supports them. Prefer an explicit tool-capable
+model for multi-step coding agents; switching models during an agent loop can
+produce incompatible behavior. The gateway does not execute shell commands
+or edit files itself. It does not implement `/v1/responses`, native Anthropic
+Messages, embeddings, or every provider-specific parameter. Client/provider
+compatibility needs verification before using an autonomous coding agent.
+
+The gateway does not supply free model access: upstream keys, quotas, billing
+and model availability still apply. RPM/daily request caps are not token or
+currency budget caps.
+
+### Browser smoke test (mocked API)
+
+```bash
+cd frontend
+pnpm install --frozen-lockfile
+VITE_API_BASE_URL=/api pnpm build
+pnpm preview --host 127.0.0.1 --port 4173
+# In a second terminal, from frontend:
+python -m pip install playwright
+python -m playwright install chromium
+python tests/smoke.py
+```
+
+The smoke test covers credentials, key lifecycle, streaming and JSON
+completions, telemetry, integrations, theme and mobile layout against mocked
+responses; it does not consume upstream quota.
+
+### Deployment troubleshooting
+
+If the static UI loads but the API health URL returns HTTP 502 with
+`x-render-routing: no-deploy`, open the API service's Events and Logs in
+Render. Verify that a deploy is active, PostgreSQL and Redis are available,
+and startup has the production environment variables. Free PostgreSQL and
+web-service lifecycle limits can affect availability. Do not recreate or
+delete a database without checking backups. Once the API health check is 200,
+verify the UI rewrite points to the live API hostname and test with a scoped
+gateway key.

@@ -1,0 +1,98 @@
+"""Run against Vite preview with mocked API responses; no real credentials required."""
+import datetime
+import json
+import os
+
+from playwright.sync_api import sync_playwright, expect
+
+BASE = os.environ.get("UI_URL", "http://127.0.0.1:4173")
+API = "**/api/**"
+now = datetime.datetime.now(datetime.timezone.utc)
+key = {"id": "mock-id", "name": "coding-test", "key_prefix": "gw_live_test",
+       "rpm_limit": 60, "daily_limit": 1000, "created_at": now.isoformat(),
+       "revoked_at": None, "last_used_at": None}
+providers = [
+    {"provider": "groq", "configured": True, "breaker_state": "closed", "success_count": 42, "failure_count": 0, "open_until": None},
+    {"provider": "gemini", "configured": True, "breaker_state": "open", "success_count": 17, "failure_count": 3, "open_until": (now+datetime.timedelta(seconds=60)).isoformat()},
+    {"provider": "openrouter", "configured": False, "breaker_state": "closed", "success_count": 0, "failure_count": 0, "open_until": None},
+]
+
+def main():
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch(executable_path=os.environ.get("CHROMIUM_PATH") or None, args=["--no-sandbox"])
+        page = browser.new_page(viewport={"width": 1280, "height": 900})
+        errors = []
+        keys = []
+        sent = []
+        def route(r):
+            path = r.request.url.split("/api/")[1].split("?")[0]
+            data = {}
+            if path == "health": data = {"status":"ok","service":"gateway","configured_providers":["groq","gemini"]}
+            elif path == "health/providers": data = {"providers":providers}
+            elif path == "v1/models": data = {"data":[{"id":"auto","targets":["groq/model"]}]}
+            elif path == "admin/keys":
+                if r.request.method == "POST":
+                    keys.append(key.copy())
+                    data = {**key,"key":"gw_live_test_secret"}
+                else: data = keys
+            elif path == "admin/keys/mock-id":
+                keys[0]["revoked_at"] = now.isoformat()
+                data = keys[0]
+            elif path == "admin/usage": data={"items":[]}
+            elif path == "admin/requests": data=[]
+            elif path == "v1/chat/completions":
+                sent.append(r.request.post_data_json)
+                if sent[-1]["stream"]:
+                    frame=json.dumps({"choices":[{"delta":{"content":"Mock answer"}}]})
+                    return r.fulfill(status=200,content_type="text/event-stream",body=f"data: {frame}\n\ndata: [DONE]\n\n",headers={"X-Gateway-Provider":"groq"})
+                data = {"choices":[{"message":{"content":"JSON answer"}}]}
+            else: return r.fulfill(status=404)
+            r.fulfill(json=data)
+        page.route(API,route)
+        page.on("pageerror",lambda err: errors.append(str(err)))
+        page.goto(BASE)
+        expect(page.get_by_text("Operational")).to_be_visible()
+        expect(page.get_by_text("Cooldown · retry in",exact=False)).to_be_visible()
+        expect(page.get_by_text("Not configured",exact=True)).to_be_visible()
+        page.screenshot(path="/tmp/gateway-desktop.png",full_page=True)
+        page.get_by_role("button",name="Toggle color theme").click()
+        expect(page.locator("html")).to_have_attribute("data-theme","dark")
+        page.screenshot(path="/tmp/gateway-dark.png",full_page=True)
+        page.get_by_role("button",name="API keys",exact=True).click()
+        page.get_by_role("button",name="Enter credentials").click()
+        page.get_by_label("Admin token").fill("mock-admin")
+        page.get_by_role("button",name="Apply").click()
+        page.get_by_role("button",name="GENERATE KEY",exact=False).click()
+        expect(page.get_by_text("gw_live_test_secret",exact=True)).to_be_visible()
+        page.get_by_role("button",name="Playground").click()
+        page.get_by_label("Temperature").fill("0")
+        page.get_by_role("button",name="EXECUTE REQUEST").click()
+        expect(page.get_by_text("Mock answer",exact=True)).to_be_visible()
+        assert sent[-1]["temperature"] == 0
+        page.get_by_role("checkbox").click()
+        page.get_by_role("button",name="EXECUTE REQUEST").click()
+        expect(page.get_by_text("JSON answer",exact=True)).to_be_visible()
+        page.get_by_role("button",name="Usage & logs").click()
+        expect(page.get_by_text("NO RECENT REQUEST LOGS AVAILABLE.")).to_be_visible()
+        page.get_by_role("button",name="API keys",exact=True).click()
+        page.once("dialog",lambda msg: msg.accept())
+        page.get_by_role("button",name="REVOKE",exact=True).click()
+        expect(page.get_by_text("REVOKED",exact=True).first).to_be_visible()
+        page.get_by_role("button",name="Integrations").click()
+        expect(page.get_by_text("OpenAI Chat Completions",exact=False).first).to_be_visible()
+        page.get_by_role("button",name="Python").click()
+        expect(page.get_by_text("client = OpenAI",exact=False)).to_be_visible()
+        page.set_viewport_size({"width":390,"height":844})
+        page.get_by_role("button",name="Overview").click()
+        expect(page.get_by_text("Upstream providers")).to_be_visible()
+        page.screenshot(path="/tmp/gateway-mobile.png",full_page=True)
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), page.evaluate("({width: innerWidth, scroll: document.documentElement.scrollWidth})")
+        page.reload()
+        assert page.evaluate("localStorage.getItem('gw_admin_token') === null && localStorage.getItem('gw_api_key') === null")
+        page.get_by_role("button",name="API keys",exact=True).click()
+        expect(page.get_by_text("Admin credentials required")).to_be_visible()
+        assert not errors, errors
+        browser.close()
+        print("PASS: health, dark mode, credentials, keys, streaming, JSON, usage, revocation, integrations, mobile, storage")
+if __name__ == "__main__":
+    main()

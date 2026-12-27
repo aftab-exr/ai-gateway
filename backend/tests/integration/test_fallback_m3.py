@@ -62,18 +62,21 @@ async def test_fallback_on_429_and_5xx(
         )
     )
     respx.post(
-        "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"
+        "https://openrouter.ai/api/v1/chat/completions"
     ).mock(
         return_value=httpx.Response(
             200,
             json={
-                "id": "chatcmpl-gem-1",
+                "id": "chatcmpl-router-1",
                 "created": 1700000000,
-                "model": "gemini-2.5-flash",
+                "model": "openrouter/free",
                 "choices": [
                     {
                         "index": 0,
-                        "message": {"role": "assistant", "content": "Served by Gemini fallback"},
+                        "message": {
+                            "role": "assistant",
+                            "content": "Served by OpenRouter fallback",
+                        },
                         "finish_reason": "stop",
                     }
                 ],
@@ -88,11 +91,11 @@ async def test_fallback_on_429_and_5xx(
     )
 
     assert resp.status_code == 200
-    assert resp.headers["X-Gateway-Provider"] == "gemini"
-    assert resp.headers["X-Gateway-Model"] == "gemini-2.5-flash"
+    assert resp.headers["X-Gateway-Provider"] == "openrouter"
+    assert resp.headers["X-Gateway-Model"] == "openrouter/free"
     assert resp.headers["X-Gateway-Attempts"] == "2"
     assert resp.headers["X-Gateway-Fallback"] == "true"
-    assert resp.json()["choices"][0]["message"]["content"] == "Served by Gemini fallback"
+    assert resp.json()["choices"][0]["message"]["content"] == "Served by OpenRouter fallback"
 
 
 @respx.mock
@@ -101,14 +104,14 @@ async def test_fallback_on_timeout(multi_provider_client: AsyncClient) -> None:
         side_effect=httpx.ReadTimeout("timed out")
     )
     respx.post(
-        "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"
+        "https://openrouter.ai/api/v1/chat/completions"
     ).mock(
         return_value=httpx.Response(
             200,
             json={
-                "id": "chatcmpl-gem-2",
+                "id": "chatcmpl-router-2",
                 "created": 1700000000,
-                "model": "gemini-2.5-flash",
+                "model": "openrouter/free",
                 "choices": [
                     {
                         "index": 0,
@@ -127,7 +130,7 @@ async def test_fallback_on_timeout(multi_provider_client: AsyncClient) -> None:
     )
 
     assert resp.status_code == 200
-    assert resp.headers["X-Gateway-Provider"] == "gemini"
+    assert resp.headers["X-Gateway-Provider"] == "openrouter"
     assert resp.headers["X-Gateway-Fallback"] == "true"
     assert resp.headers["X-Gateway-Attempts"] == "2"
 

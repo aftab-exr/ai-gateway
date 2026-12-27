@@ -9,7 +9,7 @@ import type {
     UsageReportResponse,
   } from "../types/gateway";
   
-  const API_BASE = (import.meta.env.VITE_API_BASE_URL as string | undefined) || "http://localhost:8000";
+  export const API_BASE = ((import.meta.env.VITE_API_BASE_URL as string | undefined) || "http://localhost:8000").replace(/\/$/, "");
   
   async function parseError(res: Response): Promise<string> {
     try {
@@ -36,11 +36,11 @@ import type {
   
   export const gatewayApi = {
     getHealth(): Promise<HealthResponse> {
-      return requestJson<HealthResponse>("/health");
+      return requestJson<HealthResponse>("/health", { signal: AbortSignal.timeout(20000) });
     },
   
     getProvidersHealth(): Promise<ProvidersHealthResponse> {
-      return requestJson<ProvidersHealthResponse>("/health/providers");
+      return requestJson<ProvidersHealthResponse>("/health/providers", { signal: AbortSignal.timeout(20000) });
     },
   
     listModels(gatewayKey: string): Promise<ModelListResponse> {
@@ -173,6 +173,7 @@ import type {
       let buffer = "";
       let firstTokenMs: number | null = null;
   
+      try {
       while (true) {
         const { value, done } = await reader.read();
         if (done) break;
@@ -213,10 +214,10 @@ import type {
         }
       }
   
-      params.onTelemetry({
-        ...baseTelemetry,
-        ttftMs: firstTokenMs,
-        totalLatencyMs: Math.round(performance.now() - startedAt),
-      });
+      throw new Error("Stream ended before [DONE]; response may be incomplete.");
+      } finally {
+        await reader.cancel().catch(() => {});
+        reader.releaseLock();
+      }
     },
   };
