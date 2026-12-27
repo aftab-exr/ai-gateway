@@ -28,6 +28,25 @@ async def test_local_byok_lifecycle_and_isolation(tmp_path: Path) -> None:
         secret = request.headers.get("Authorization", "").removeprefix("Bearer ")
         path = request.url.path
         calls.append((request.url.host or "", path, secret))
+        if request.url.host == "models.dev":
+            assert not request.headers.get("Authorization")
+            return httpx.Response(
+                200,
+                json={
+                    "nvidia": {
+                        "models": {
+                            "mock/nim-chat": {
+                                "tool_call": True,
+                                "limit": {"context": 131072, "output": 8192},
+                            },
+                            "not-in-provider-list": {
+                                "tool_call": True,
+                                "limit": {"context": 90000},
+                            },
+                        }
+                    }
+                },
+            )
         if path.endswith("/key"):
             return httpx.Response(200, json={"data": {"label": "mock"}})
         if path.endswith("/models"):
@@ -40,6 +59,10 @@ async def test_local_byok_lifecycle_and_isolation(tmp_path: Path) -> None:
                             {"id": "whisper-not-chat"},
                         ]
                     },
+                )
+            if request.url.host == "integrate.api.nvidia.com":
+                return httpx.Response(
+                    200, json={"data": [{"id": "mock/nim-chat"}, {"id": "mock/nim-embedding"}]}
                 )
             if request.url.host == "generativelanguage.googleapis.com":
                 return httpx.Response(200, json={"data": [{"id": "models/gemini-test"}]})
@@ -180,6 +203,34 @@ async def test_local_byok_lifecycle_and_isolation(tmp_path: Path) -> None:
                 )
                 assert res.status_code == 200, res.text
                 assert res.json()["choices"][0]["message"]["content"] == secret
+            nim = await client.put(
+                "/v1/byok/providers/nvidia", headers=header(b), json={"api_key": "nim-b"}
+            )
+            assert nim.status_code == 200, nim.text
+            nim_models = (await client.get("/v1/models", headers=header(b))).json()["data"]
+            nim_info = next(m for m in nim_models if m["id"] == "nvidia/mock/nim-chat")
+            assert nim_info["context_length"] == 131072
+            assert nim_info["supports_tools"] is True
+            assert nim_info["metadata_source"] == "provider + models.dev"
+            assert nim_info["pricing"] == "unknown"
+            assert not any("not-in-provider-list" in m["id"] for m in nim_models)
+            assert not any("embedding" in m["id"] for m in nim_models)
+            long_alias = next(m for m in nim_models if m["id"] == "coding-long")
+            assert long_alias["context_length"] == 131072
+            assert long_alias["max_output_tokens"] == 8192
+            nim_chat = await client.post(
+                "/v1/chat/completions",
+                headers=header(b),
+                json={**request, "model": "coding-long"},
+            )
+            assert nim_chat.status_code == 200, nim_chat.text
+            assert nim_chat.headers["X-Gateway-Provider"] == "nvidia"
+            assert nim_chat.json()["choices"][0]["message"]["content"] == "nim-b"
+            assert not any(
+                m["id"].startswith("nvidia/")
+                for m in (await client.get("/v1/models", headers=header(a))).json()["data"]
+            )
+            await client.delete("/v1/byok/providers/nvidia", headers=header(b))
             gemini = await client.put(
                 "/v1/byok/providers/gemini", headers=header(b), json={"api_key": "gemini-b"}
             )

@@ -24,7 +24,7 @@ def main():
         errors = []
         keys = []
         sent = []
-        connections = [{"provider":name,"connected":False} for name in ("groq","gemini","openrouter")]
+        connections = [{"provider":name,"connected":False} for name in ("groq","gemini","openrouter","nvidia")]
         policy = "verified_free"
         def route(r):
             nonlocal policy
@@ -34,6 +34,11 @@ def main():
             elif path == "health/providers": data = {"providers":providers}
             elif path == "v1/models":
                 data = {"data":[{"id":"auto","targets":["groq/model"]}]}
+                if connections[3]["connected"]:
+                    data["data"].extend([
+                        {"id":"nvidia/mock-coder","owned_by":"nvidia","targets":["nvidia/mock-coder"],"pricing":"unknown","supports_tools":True,"context_length":131072,"max_output_tokens":8192,"metadata_source":"provider + models.dev"},
+                        {"id":"coding-long","is_alias":True,"targets":["nvidia/mock-coder"],"supports_tools":True,"context_length":131072,"max_output_tokens":8192}
+                    ])
                 if connections[0]["connected"]:
                     data["data"].append({"id":"groq/discovered-model","targets":["groq/discovered-model"],"pricing":"unknown","supports_tools":None,"context_length":8192})
             elif path in ("v1/byok/providers","v1/byok/refresh"):
@@ -42,7 +47,7 @@ def main():
                 provider=path.split("/")[-1]
                 item=next(p for p in connections if p["provider"]==provider)
                 item["connected"]=r.request.method=="PUT"
-                if item["connected"]: assert r.request.post_data_json["api_key"]=="mock-groq"
+                if item["connected"]: assert r.request.post_data_json["api_key"]==f"mock-{provider}"
                 data=item
             elif path=="v1/byok/policy":
                 policy=r.request.post_data_json["pricing_policy"]
@@ -92,7 +97,34 @@ def main():
         page.once("dialog",lambda msg: msg.accept())
         page.get_by_label("Routing policy").select_option("allow_unverified")
         expect(page.get_by_label("Routing policy")).to_have_value("allow_unverified")
+        page.locator("#provider-nvidia").fill("mock-nvidia")
+        page.locator("#provider-nvidia").locator("..").locator("..").get_by_role("button",name="Connect",exact=True).click()
+        expect(page.get_by_role("heading",name="NVIDIA NIM",exact=True)).to_be_visible()
+        expect(page.locator("code").filter(has_text="nvidia/mock-coder").first).to_be_visible()
+        page.get_by_label("Provider",exact=True).select_option("nvidia")
+        page.get_by_label("Tool-capable only").check()
+        page.get_by_label("Minimum context").select_option("32768")
+        expect(page.get_by_text("1 of 4 eligible model IDs and aliases")).to_be_visible()
+        page.get_by_role("button",name="Select",exact=True).click()
+        expect(page.get_by_text("Editor configuration",exact=True)).to_be_visible()
+        expect(page.get_by_role("button",name="Copy Zed model JSON")).to_be_enabled()
+        page.context.grant_permissions(["clipboard-read","clipboard-write"])
+        page.get_by_role("button",name="Copy Zed model JSON").click()
+        expect(page.get_by_text("Zed model JSON copied.",exact=False)).to_be_visible()
+        settings=json.loads(page.evaluate("navigator.clipboard.readText()"))
+        assert settings["name"]=="nvidia/mock-coder" and settings["max_tokens"]==131072
+        assert settings["capabilities"]["tools"] is True
+        assert "api_key" not in settings
+        page.evaluate("window.scrollTo(0, 0)")
+        page.screenshot(path="/tmp/gateway-nim-model-selection.png",full_page=True)
+        page.get_by_label("Provider",exact=True).select_option("all")
+        page.get_by_label("Tool-capable only").uncheck()
+        page.get_by_label("Minimum context").select_option("0")
+        page.evaluate("window.scrollTo(0, 0)")
         page.screenshot(path="/tmp/gateway-byok.png",full_page=True)
+        page.once("dialog",lambda msg: msg.accept())
+        page.locator("#provider-nvidia").locator("..").locator("..").get_by_role("button",name="Disconnect",exact=True).click()
+        expect(page.locator("code").filter(has_text="nvidia/mock-coder").first).not_to_be_visible()
         page.once("dialog",lambda msg: msg.accept())
         page.get_by_role("button",name="Disconnect",exact=True).click()
         expect(page.get_by_text("groq/discovered-model",exact=True)).not_to_be_visible()
@@ -125,6 +157,6 @@ def main():
         expect(page.get_by_text("Admin credentials required")).to_be_visible()
         assert not errors, errors
         browser.close()
-        print("PASS: health, dark mode, credentials, isolated BYOK key, provider connection, catalog, policy, disconnect, streaming, JSON, usage, revocation, integrations, mobile, storage")
+        print("PASS: health, dark mode, credentials, isolated BYOK key, provider connection, NVIDIA NIM, model filters, Zed metadata, catalog, policy, disconnect, streaming, JSON, usage, revocation, integrations, mobile, storage")
 if __name__ == "__main__":
     main()

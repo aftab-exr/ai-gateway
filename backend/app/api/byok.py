@@ -1,12 +1,10 @@
-from typing import Literal
-
 from fastapi import APIRouter, Request
 from pydantic import BaseModel, Field, SecretStr
 
 from app.core.auth import AuthenticatedKey, GatewayKeyDep
 from app.core.errors import GatewayError
 from app.services.byok import ByokService
-from app.services.model_catalog import PROVIDERS, PricingPolicy
+from app.services.model_catalog import PROVIDERS, PricingPolicy, ProviderName
 
 router = APIRouter(prefix="/v1/byok", tags=["byok"])
 
@@ -88,7 +86,7 @@ async def refresh(request: Request, key: GatewayKeyDep) -> ByokStatus:
 
 @router.put("/providers/{provider}", response_model=ProviderStatus)
 async def connect(
-    provider: Literal["groq", "gemini", "openrouter"],
+    provider: ProviderName,
     body: ConnectRequest,
     request: Request,
     key: GatewayKeyDep,
@@ -100,7 +98,7 @@ async def connect(
 
 @router.delete("/providers/{provider}", response_model=ProviderStatus)
 async def disconnect(
-    provider: Literal["groq", "gemini", "openrouter"],
+    provider: ProviderName,
     request: Request,
     key: GatewayKeyDep,
 ) -> ProviderStatus:

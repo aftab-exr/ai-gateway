@@ -58,9 +58,15 @@ async def create_chat_completion(
                 breaker = ScopedBreaker(breaker, str(key.id), profile.credentials)
         else:
             targets = chat_router.resolve(body.model)
-        executor = FallbackExecutor(resilience=gateway_config.resilience, breaker=breaker)
+        resilience = gateway_config.resilience
+        if key.byok and resilience.byok_max_attempts is not None:
+            resilience = resilience.model_copy(
+                update={"max_attempts": resilience.byok_max_attempts}
+            )
+        executor = FallbackExecutor(resilience=resilience, breaker=breaker)
 
         if body.stream:
+
             def _log_stream_completion(stats: StreamCompletionStats) -> None:
                 if usage_logger is None:
                     return

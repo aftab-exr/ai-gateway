@@ -28,6 +28,10 @@ export interface HealthResponse {
     object: string;
     owned_by: string;
     targets: string[];
+    name?: string | null;
+    is_alias?: boolean;
+    max_output_tokens?: number | null;
+    metadata_source?: string | null;
     pricing?: "catalog_free" | "paid" | "unknown" | null;
     supports_tools?: boolean | null;
     supports_vision?: boolean | null;
@@ -115,7 +119,7 @@ export interface HealthResponse {
   }
 
 export type PricingPolicy = "verified_free" | "allow_unverified" | "any";
-export type ByokProvider = "groq" | "gemini" | "openrouter";
+export type ByokProvider = "groq" | "gemini" | "openrouter" | "nvidia";
 export interface ByokProviderStatus {
   provider: ByokProvider;
   connected: boolean;

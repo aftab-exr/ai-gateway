@@ -15,6 +15,12 @@ providers:
     api_key_env: GEMINI_API_KEY
     timeout_seconds: 30
 
+  nvidia:
+    type: openai_compat
+    base_url: https://integrate.api.nvidia.com/v1
+    api_key_env: NVIDIA_API_KEY
+    timeout_seconds: 40
+
 aliases:
   auto:
     - { provider: groq, model: openai/gpt-oss-120b }
@@ -32,6 +38,7 @@ aliases:
 
 resilience:
   max_attempts: 3
+  byok_max_attempts: 4
   total_timeout_seconds: 60
   retry_same_target_on_429: false
   breaker:

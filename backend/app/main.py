@@ -98,6 +98,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
                 http_client,
                 settings.byok_encryption_key.get_secret_value(),
                 cache_seconds=settings.model_cache_seconds,
+                metadata_enabled=settings.model_metadata_enabled,
             )
             if settings.byok_encryption_key
             else None
