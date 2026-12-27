@@ -2,6 +2,12 @@
 
 One OpenAI-compatible API for Groq, Google Gemini and OpenRouter. Bring your own provider keys, discover models automatically, route with fallback, and observe usage in a single dashboard. Licensed under MIT.
 
+**[Live dashboard](https://ai-gateway-ui.onrender.com/)** · [Dashboard guide & screenshots](#dashboard-guide--screenshots) · [Quick start](#quick-start--no-render-postgresql-or-redis-needed) · [API reference](#api-reference)
+
+![AI Gateway live Overview showing the provider health dashboard](docs/screenshots/overview.jpg)
+*Live Overview — deployed server edition. A closed circuit means a configured provider is eligible for routing; it does not prove a successful inference request.*
+
+
 | Runtime | Storage | Rate limiting and circuit breakers | Intended use |
 | --- | --- | --- | --- |
 | Community Lite (local) | Persistent SQLite | In-memory, single worker | Personal coding, local tools, self-hosting |
@@ -47,6 +53,77 @@ source ../.env.local
 set +a
 GATEWAY_MODE=local ENVIRONMENT=production DATABASE_URL=sqlite+aiosqlite:///./gateway.db STATIC_UI_DIR=../frontend/dist uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
+
+## Dashboard guide & screenshots
+
+The dashboard has six pages and a session credentials panel. The screenshots below are captured from the actual application UI. Overview (above) and Integrations are from the deployed website; the authenticated screens use an isolated local build with illustrative API responses, model IDs, and usage data. No real credentials, private requests, or billed inference calls are included.
+
+### 1. Overview — gateway and provider health
+
+Use this page to check the backend connection, number of configured upstream providers, circuit states, success/failure counts, and last refresh time. Select **Refresh** to update the server-wide health data, or **Test a model** to launch the Playground.
+
+- **Closed:** provider is eligible for routing.
+- **Open:** temporarily skipped after repeated failures; cooldown is in effect.
+- **Half-open:** a limited probe can test whether the upstream provider has recovered.
+
+This page displays *shared server* provider circuits, not an isolated BYOK client's circuit or quota state. It is available without an admin token.
+
+### 2. Providers — bring your own API keys and discover models
+
+![Providers dashboard showing connected integrations, routing policy, and model catalog (demo data)](docs/screenshots/providers.jpg)
+
+For an isolated BYOK gateway key, this page is the place to manage your upstream accounts.
+
+1. In **Credentials**, enter an isolated gateway client key. If you self-host, create one in **API keys** first; on a hosted instance, request one from its administrator.
+2. Paste your upstream key into the Groq, Gemini or OpenRouter connection form, then select **Connect**. The gateway validates it and encrypts it for storage. It does not return the provider secret to the UI.
+3. Use **Replace** to rotate a provider key, **Disconnect** to remove it, or **Refresh catalogs** to refresh discovered model IDs.
+4. Review the pricing policy: catalog-free only, catalog-free plus unverified account pricing, or all models (including paid). Search the eligible models by ID, provider or alias. Where upstream catalog metadata is available, the table includes pricing, tool support and context length.
+
+The `free` alias remains strictly catalog-free. Groq and Gemini account pricing is unverified by catalog data; check your provider billing preferences before opting in. Model listings do not guarantee quota or access to inference. The public demo website may need its operator to enable BYOK using `BYOK_ENCRYPTION_KEY`.
+
+### 3. Playground — send a test request
+
+![Playground demonstrating a streamed response with an example fallback from Groq to OpenRouter (demo data)](docs/screenshots/playground.jpg)
+
+Enter a gateway client key in **Credentials**, choose an alias or exact `provider/model-id` from the user's available models, set a temperature and system instruction, and enter your user prompt. Select **Execute request** to send an OpenAI-compatible Chat Completions request.
+
+- **SSE streaming:** renders text as chunks arrive; turn it off to receive a normal JSON response. **Abort stream** cancels the browser request during streaming.
+- **Routing telemetry:** shows which provider/model actually handled the request, attempt count, whether fallback occurred, time to first token, total latency and the request ID.
+- **Output:** displays the returned model response or a gateway error.
+
+Fallback is possible before the first streamed response chunk. A mid-stream failure cannot safely switch to another model without corrupting the response. This page does not bypass upstream quota or billing.
+
+### 4. Usage & logs — observe token usage and failover
+
+![Usage and logs dashboard with aggregation and expanded fallback attempt waterfall (demo data)](docs/screenshots/usage-logs.jpg)
+
+Requires the administrator token. The page summarizes logged requests, total tokens, fallback recoveries, success/error counts and average latency. Switch **By provider**, **By model** or **By day** to change aggregation. Select **Refresh** to reload telemetry.
+
+Use **Inspect** on a recent request to expand the per-provider attempt waterfall, including the selected model, outcome, latency and any recorded error. Correlate the request with its ID from the Playground or API response headers. Token estimates may be shown for streamed responses when authoritative provider usage is unavailable. Local mode stores logs in SQLite; server mode uses PostgreSQL.
+
+### 5. API keys — create, limit and revoke clients
+
+![API keys dashboard showing example isolated and shared client keys with request quotas (demo data)](docs/screenshots/api-keys.jpg)
+
+Requires the administrator token. Create a scoped gateway key by supplying a service name, requests-per-minute (RPM) limit and daily quota. Enable **Isolated BYOK key** when BYOK is configured to issue a key that can use only its own provider credentials. Shared server keys retain the original server-wide provider routing.
+
+The full generated client key is shown only at creation. Save it privately and use it in client applications, or enter it in the **Credentials** panel. Existing keys are listed by prefix, type, status, quota, creation time and last activity. Select **Revoke** to invalidate a client key; revoking an isolated key also removes its stored provider credentials. Do not expose the admin token or share a BYOK key with untrusted applications, as it can also manage its own provider connections.
+
+### 6. Integrations — connect coding tools and applications
+
+![Live Integrations page showing the OpenAI-compatible API base URL and cURL quick start](docs/screenshots/integrations.jpg)
+
+Copy the displayed **Base URL**, then select **cURL** or **Python** for a ready-to-adapt request example. For local instances, the URL is `http://localhost:8000/v1`; for the hosted deployment, it is `https://ai-gateway-api-vezd.onrender.com/v1`.
+
+Configure an OpenAI-compatible Chat Completions client with your gateway client key and a model returned by `GET /v1/models` (for BYOK, `coding` is available only when models advertise tool support). This works with compatible custom coding tools, scripts, applications and agents. Tools that require native OpenAI Responses or Anthropic Messages endpoints are not supported.
+
+### Credentials and appearance
+
+Use **Credentials** in the header to enter the administrator token (for API keys and usage) and/or gateway client key (for BYOK and the Playground). Select **Apply** to activate the credentials, or **Clear** to remove them. They stay in browser memory for the session and are cleared when the page reloads.
+
+The **Dark / Light** button switches the dashboard theme and remembers that theme preference. The same controls work across all six pages.
+
+![Dark-mode Providers page (demo data)](docs/screenshots/dark-mode.jpg)
 
 ## Automatic discovery and safe model selection
 
