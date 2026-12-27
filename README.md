@@ -62,7 +62,7 @@ GATEWAY_MODE=local ENVIRONMENT=production DATABASE_URL=sqlite+aiosqlite:///./gat
 
 ## Dashboard guide & screenshots
 
-The dashboard has six pages and a session credentials panel. All screenshots are captured from the current Muxvane application UI running locally with simulated API responses. No real credentials, private requests, or billed inference calls are included.
+The dashboard has seven pages and a session credentials panel. All screenshots are captured from the current Muxvane application UI running locally with simulated API responses. No real credentials, private requests, or billed inference calls are included.
 
 ### 1. Overview — gateway and provider health
 
@@ -126,11 +126,68 @@ Copy the displayed **Base URL**, then select **cURL** or **Python** for a ready-
 
 Configure an OpenAI-compatible Chat Completions client with your gateway client key and a model returned by `GET /v1/models` (for BYOK, `coding`/ `coding-long` are available only when catalog metadata reports tool support). This works with compatible custom coding tools, scripts, applications and agents. The page includes setup guides for VS Code extensions, Cursor, OpenCode, Zed and other clients. Tools that require native OpenAI Responses, Anthropic Messages, or embeddings endpoints are not supported. External clients may have additional restrictions.
 
+### 7. Media Studio — image, video and audio
+
+Open **Media Studio** after entering your isolated BYOK client key. Existing provider connections
+are reused, with separate media-specific discovery rather than putting non-chat models into
+the coding or Playground menus. Search models, filter explicit catalog-free variants, submit
+a prompt or upload a recording, and preview/download the result.
+
+| Mode | Providers implemented | Free access |
+| --- | --- | --- |
+| Image | OpenRouter, Gemini native Interactions, NVIDIA hosted FLUX.2 Klein trial, private NIM | Explicit OpenRouter free variants if present; NVIDIA trial entitlement is account-dependent |
+| Video | OpenRouter asynchronous video jobs, Gemini Omni, private NVIDIA Wan-compatible NIM | No guaranteed hosted free video API. A free catalog option must have an explicit free ID and zero pricing SKUs |
+| Text to speech | OpenRouter, Groq Orpheus, Gemini TTS | Explicit OpenRouter free variants if present; Groq/Gemini depend on account |
+| Speech to text | OpenRouter, Groq Whisper | Groq free quota may apply; check the provider dashboard |
+
+Media discovery does not perform billable test generations. Catalog access does not prove inference
+entitlement. The existing BYOK pricing policy still applies; **each** paid or unverified media
+request also requires explicit consent. No charged fallback or automatic generation retries.
+Media submissions log successful request metadata without prompts, uploads, output content or
+estimated spend. Speech upload is limited to 10 MiB, reference images to 5 MiB, upstream results
+to 40 MiB, and concurrent submissions to two per worker. The browser holds media in session
+memory. OpenRouter private video job IDs are bound to the gateway key and the original provider
+credential, expire after 48 hours, and can be pasted to resume status checks. Signed download links
+have provider-defined expiry. Long synchronous requests may time out on hosted platforms.
+
+**API examples** (use the exact model ID from your catalog and your BYOK gateway key):
+
+```bash
+BASE=http://localhost:8000
+read -rs -p 'Gateway client key: ' GATEWAY_API_KEY; echo
+curl -sS "$BASE/v1/media/models?kind=image" -H "Authorization: Bearer $GATEWAY_API_KEY"
+# Repeat kind=video, kind=tts, kind=stt.
+# For an explicitly catalog-free image ID:
+curl -sS "$BASE/v1/images/generations" \
+  -H "Authorization: Bearer $GATEWAY_API_KEY" -H 'Content-Type: application/json' \
+  -d '{"model":"openrouter/REPLACE_WITH_DISCOVERED_MODEL_ID","prompt":"A mountain at sunrise"}'
+# For transcription after allowing unverified account pricing in Providers:
+curl -sS "$BASE/v1/audio/transcriptions" \
+  -H "Authorization: Bearer $GATEWAY_API_KEY" -H 'X-Media-Allow-Charges: true' \
+  -F 'model=groq/whisper-large-v3-turbo' -F 'file=@recording.wav'
+```
+
+Endpoints: `GET /v1/media/models?kind=image|video|tts|stt`, `POST /v1/images/generations`,
+`POST /v1/videos`, `GET /v1/videos/{job_id}`, `GET /v1/videos/{job_id}/content`,
+`POST /v1/audio/speech`, `POST /v1/audio/transcriptions`. Image responses contain base64
+raster data; speech returns audio bytes; transcripts return JSON text; videos return inline
+MP4 or an asynchronous job. Paid and account-unverified requests must include
+`X-Media-Allow-Charges: true` and have an appropriate BYOK policy.
+
+**Free video alternatives:** public [Wan demos on Hugging Face Spaces](https://huggingface.co/spaces?q=wan)
+can offer limited GPU time, but are not a guaranteed free API. For a GPU you administer, NVIDIA
+[Visual GenAI NIM](https://docs.nvidia.com/nim/visual-genai/latest/getting-started.html)
+can serve a private endpoint. Set `NVIDIA_VIDEO_NIM_URL=http://your-private-nim:8000/v1`
+(and optionally `NVIDIA_IMAGE_NIM_URL`) in Community Lite, restart, and discover models.
+Only local operators can configure these URLs; no cloud key is sent to the private service.
+A suitable GPU and hosting resources are required; open model weights do not mean free inference.
+An NVIDIA cloud API key alone does not establish hosted video access.
+
 ### Credentials and appearance
 
 Use **Credentials** in the header to enter the administrator token (for API keys and usage) and/or gateway client key (for BYOK and the Playground). Select **Apply** to activate the credentials, or **Clear** to remove them. They stay in browser memory for the session and are cleared when the page reloads.
 
-The **Dark / Light** button switches the dashboard theme and remembers that theme preference. The same controls work across all six pages.
+The **Dark / Light** button switches the dashboard theme and remembers that theme preference. The same controls work across all seven pages.
 
 ![Dark-mode Overview (demo data)](docs/screenshots/muxvane-dark.png)
 

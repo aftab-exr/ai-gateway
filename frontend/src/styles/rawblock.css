@@ -9,3 +9,32 @@
 .client-export{border-top:1px solid var(--border);padding-top:12px;min-width:0}.client-export summary{cursor:pointer;font-weight:650;font-size:13px}.client-export[open]{display:grid;gap:12px}.client-export .rb-field{margin-top:12px}.config-preview{min-height:0;max-height:300px;margin:0}.client-guide-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr));gap:12px;margin:16px 0}.client-guide{border:1px solid var(--border);border-radius:9px;padding:15px;display:flex;flex-direction:column;align-items:flex-start;gap:8px;min-width:0}.client-guide h4{font-size:15px;margin:0}.client-guide p{font-size:13px;margin:0;flex:1}.client-guide a{font-size:12px;color:var(--rb-blue)}
 
 .playground-model-picker{border:1px solid var(--border);border-radius:9px;padding:16px;display:grid;gap:12px;min-width:0}.playground-model-picker h4{flex:1;font-size:15px;margin:0}.playground-model-picker p{margin:0;font-size:12px;overflow-wrap:anywhere}.playground-model-picker .rb-select{max-width:100%;text-overflow:ellipsis}.playground-options{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:12px;align-items:end}
+
+/* Media Studio uses the existing Muxvane theme tokens. */
+.media-studio{display:flex;flex-direction:column;gap:18px;min-width:0}
+.media-modes{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+.media-mode{display:flex;flex-direction:column;align-items:flex-start;text-align:left;gap:7px;background:var(--surface);border:1px solid var(--border);border-radius:11px;padding:16px;color:var(--rb-fg);min-width:0}
+.media-mode:hover,.media-mode.active{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 7%,var(--surface))}
+.media-mode.active{box-shadow:inset 0 0 0 1px var(--accent)}
+.media-mode-icon{font-size:25px;line-height:1;color:var(--accent)}
+.media-mode small{color:var(--secondary);line-height:1.4}
+.media-layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:18px;align-items:start}
+.media-form,.media-job,.media-resume{display:flex;flex-direction:column;gap:12px}
+.media-form p{margin:0;font-size:12px}
+.media-checkbox{display:flex;gap:9px;align-items:flex-start;font-size:12px}
+.media-checkbox input{accent-color:var(--accent);margin-top:3px;flex-shrink:0}
+.media-pricing,.media-consent{border:1px solid var(--border);border-radius:8px;padding:12px}
+.media-pricing p{margin-top:6px}.media-pricing summary,.media-resume summary{cursor:pointer;font-weight:650;font-size:12px}
+.media-pricing dl{display:grid;gap:3px;font-size:11px;overflow-wrap:anywhere}.media-pricing dl div{display:flex;justify-content:space-between;gap:10px}.media-pricing dd{margin:0}
+.media-warning{color:var(--rb-amber)!important}
+.media-options{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,120px),1fr));gap:10px}
+.media-empty{min-height:280px;border:1px dashed var(--border);border-radius:11px;display:grid;align-content:center;justify-items:center;text-align:center;gap:8px;padding:20px}
+.media-empty span{font-size:44px;color:var(--secondary);opacity:.45}
+.media-result{display:flex;flex-direction:column;gap:12px;align-items:flex-start;margin:12px 0}
+.media-result img,.media-result video{width:100%;max-height:540px;object-fit:contain;background:var(--rb-muted);border-radius:8px}
+.media-result audio{width:100%}
+.media-transcript{white-space:pre-wrap;overflow-wrap:anywhere;max-height:480px;overflow:auto;width:100%;background:var(--rb-muted);border-radius:8px;padding:12px}
+.media-error{color:var(--rb-red);background:color-mix(in srgb,var(--rb-red) 8%,var(--surface));border:1px solid var(--border);border-radius:8px;padding:12px;margin-bottom:12px}
+.media-resume{margin-top:16px}.media-resume[open] > *{margin:6px 0}.media-link{text-decoration:underline;color:var(--rb-blue)}
+@media(max-width:1000px){.media-modes{grid-template-columns:repeat(2,minmax(0,1fr))}.media-layout{grid-template-columns:1fr}}
+@media(max-width:480px){.media-mode{padding:11px}.media-mode small{font-size:11px}.media-modes{gap:8px}}
