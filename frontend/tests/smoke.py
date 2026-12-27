@@ -79,6 +79,10 @@ def main():
         page.route(API,route)
         page.on("pageerror",lambda err: errors.append(str(err)))
         page.goto(BASE)
+        expect(page).to_have_title("Muxvane — Open-source AI Gateway")
+        expect(page.locator(".rb-brand-title")).to_have_text("Muxvane")
+        expect(page.locator(".rb-brand-mark")).to_be_visible()
+        assert page.locator(".rb-brand-mark").evaluate("(img) => img.complete && img.naturalWidth > 0")
         expect(page.get_by_text("Operational")).to_be_visible()
         expect(page.get_by_text("Cooldown · retry in",exact=False)).to_be_visible()
         expect(page.get_by_text("Not configured",exact=True)).to_be_visible()
@@ -130,7 +134,7 @@ def main():
         page.get_by_role("button",name="Copy configuration",exact=True).click()
         expect(page.get_by_text("Configuration copied.",exact=False)).to_be_visible()
         snippet=page.evaluate("navigator.clipboard.readText()")
-        assert 'model: "nvidia/mock-coder"' in snippet and "useResponsesApi: false" in snippet
+        assert 'name: "Muxvane"' in snippet and 'model: "nvidia/mock-coder"' in snippet and "useResponsesApi: false" in snippet
         assert "${{ secrets.GATEWAY_API_KEY }}" in snippet and "gw_live_test_secret" not in snippet
         page.get_by_label("Export format").select_option("opencode")
         page.get_by_role("button",name="Copy configuration",exact=True).click()
@@ -151,6 +155,7 @@ def main():
         page.get_by_label("Minimum context").select_option("0")
         page.evaluate("window.scrollTo(0, 0)")
         page.screenshot(path="/tmp/gateway-byok.png",full_page=True)
+        page.screenshot(path="/tmp/muxvane-portfolio.png")
         page.once("dialog",lambda msg: msg.accept())
         page.locator("#provider-nvidia").locator("..").locator("..").get_by_role("button",name="Disconnect",exact=True).click()
         expect(page.locator("code").filter(has_text="nvidia/mock-coder").first).not_to_be_visible()
@@ -212,10 +217,12 @@ def main():
         page.set_viewport_size({"width":1280,"height":900})
         page.get_by_role("button",name="Usage & logs").click()
         expect(page.get_by_text("NO RECENT REQUEST LOGS AVAILABLE.")).to_be_visible()
+        page.screenshot(path="/tmp/muxvane-usage.png",full_page=True)
         page.get_by_role("button",name="API keys",exact=True).click()
         page.once("dialog",lambda msg: msg.accept())
         page.get_by_role("button",name="REVOKE",exact=True).click()
         expect(page.get_by_text("REVOKED",exact=True).first).to_be_visible()
+        page.screenshot(path="/tmp/muxvane-api-keys.png",full_page=True)
         page.get_by_role("button",name="Integrations").click()
         expect(page.get_by_text("OpenAI Chat Completions",exact=False).first).to_be_visible()
         for client in ("VS Code · Cline","VS Code · Continue","Cursor","OpenCode","Zed","Other clients & SDKs"):

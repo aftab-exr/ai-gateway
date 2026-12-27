@@ -1,11 +1,17 @@
-# AI Gateway — Hybrid Open-Source BYOK Edition
+# Muxvane — Hybrid Open-Source BYOK AI Gateway
+
+![Muxvane — Many models. One direction.](docs/branding/muxvane-lockup.svg)
+
+**Many models. One direction.**
 
 One OpenAI-compatible API for Groq, Google Gemini, OpenRouter and NVIDIA NIM. Bring your own provider keys, discover models automatically, route with fallback, and observe usage in a single dashboard. Licensed under MIT.
 
 **[Live dashboard](https://ai-gateway-ui.onrender.com/)** · [Dashboard guide & screenshots](#dashboard-guide--screenshots) · [Quick start](#quick-start--no-render-postgresql-or-redis-needed) · [API reference](#api-reference)
 
-![AI Gateway live Overview showing the provider health dashboard](docs/screenshots/overview.jpg)
-*Live Overview — deployed server edition. A closed circuit means a configured provider is eligible for routing; it does not prove a successful inference request.*
+![Muxvane Overview showing the provider health dashboard](docs/screenshots/muxvane-overview.png)
+*Local demo with illustrative provider health data. A closed circuit means a configured provider is eligible for routing; it does not prove a successful inference request.*
+
+Muxvane is the new identity of AI Gateway. Existing repository and deployment URLs, OpenAI-compatible endpoints, API keys, model aliases, environment variables and stored data are unchanged. The backend health service identifier remains compatible. [Brand assets and usage](docs/branding/README.md).
 
 
 | Runtime | Storage | Rate limiting and circuit breakers | Intended use |
@@ -56,7 +62,7 @@ GATEWAY_MODE=local ENVIRONMENT=production DATABASE_URL=sqlite+aiosqlite:///./gat
 
 ## Dashboard guide & screenshots
 
-The dashboard has six pages and a session credentials panel. The screenshots below are captured from the actual application UI. Overview (above) is from the deployed website; the current Providers and Integrations screenshots use a local build with illustrative API responses. Other dashboard screenshots use the earlier local/demo interface. No real credentials, private requests, or billed inference calls are included.
+The dashboard has six pages and a session credentials panel. All screenshots are captured from the current Muxvane application UI running locally with simulated API responses. No real credentials, private requests, or billed inference calls are included.
 
 ### 1. Overview — gateway and provider health
 
@@ -70,7 +76,7 @@ This page displays *shared server* provider circuits, not an isolated BYOK clien
 
 ### 2. Providers — bring your own API keys and discover models
 
-![Current Providers dashboard with four provider cards, model filters and universal connection details (demo data)](docs/screenshots/model-connection.png)
+![Current Providers dashboard with four provider cards, model filters and universal connection details (demo data)](docs/screenshots/muxvane-providers.png)
 *Current local UI with editor-independent connection details, using simulated provider responses. No actual provider keys or inference quota were used.*
 
 For an isolated BYOK gateway key, this page is the place to manage your upstream accounts.
@@ -84,7 +90,7 @@ The `free` alias remains strictly catalog-free. Groq, Gemini and NVIDIA account 
 
 ### 3. Playground — send a test request
 
-![Playground showing the searchable model picker, explicit free alias selection and response telemetry (demo data)](docs/screenshots/playground-model-picker.png)
+![Playground showing the searchable model picker, explicit free alias selection and response telemetry (demo data)](docs/screenshots/muxvane-playground.png)
 
 Enter a gateway client key in **Credentials**, then select an alias or exact `provider/model-id` from the model dropdown. The separate search field filters the eligible list; it does not change the selected model. Clear search to see every returned model, grouped by provider and routing aliases. The count includes aliases; **Reload models** reloads the eligible list without changing your pricing policy. If no models are returned, check provider connections, refresh catalogs in Providers, and check the active routing policy. Catalog errors appear in the Playground rather than silently hiding the list. An optional manual model ID field preserves direct requests; the backend still enforces BYOK pricing and access rules.
 
@@ -98,7 +104,7 @@ Fallback is possible before the first streamed response chunk. A mid-stream fail
 
 ### 4. Usage & logs — observe token usage and failover
 
-![Usage and logs dashboard with aggregation and expanded fallback attempt waterfall (demo data)](docs/screenshots/usage-logs.jpg)
+![Usage and logs dashboard with empty demo telemetry](docs/screenshots/muxvane-usage.png)
 
 Requires the administrator token. The page summarizes logged requests, total tokens, fallback recoveries, success/error counts and average latency. Switch **By provider**, **By model** or **By day** to change aggregation. Select **Refresh** to reload telemetry.
 
@@ -106,7 +112,7 @@ Use **Inspect** on a recent request to expand the per-provider attempt waterfall
 
 ### 5. API keys — create, limit and revoke clients
 
-![API keys dashboard showing example isolated and shared client keys with request quotas (demo data)](docs/screenshots/api-keys.jpg)
+![API keys dashboard with an illustrative revoked key](docs/screenshots/muxvane-api-keys.png)
 
 Requires the administrator token. Create a scoped gateway key by supplying a service name, requests-per-minute (RPM) limit and daily quota. Enable **Isolated BYOK key** when BYOK is configured to issue a key that can use only its own provider credentials. Shared server keys retain the original server-wide provider routing.
 
@@ -114,7 +120,7 @@ The full generated client key is shown only at creation. Save it privately and u
 
 ### 6. Integrations — connect coding tools and applications
 
-![Integrations page showing generic connection details, quick start and editor guides](docs/screenshots/client-integrations.png)
+![Integrations page showing generic connection details, quick start and editor guides](docs/screenshots/muxvane-integrations.png)
 
 Copy the displayed **Base URL**, then select **cURL** or **Python** for a ready-to-adapt request example. For local instances, the URL is `http://localhost:8000/v1`; for the hosted deployment, it is `https://ai-gateway-api-vezd.onrender.com/v1`.
 
@@ -126,7 +132,7 @@ Use **Credentials** in the header to enter the administrator token (for API keys
 
 The **Dark / Light** button switches the dashboard theme and remembers that theme preference. The same controls work across all six pages.
 
-![Dark-mode Providers page (demo data)](docs/screenshots/dark-mode.jpg)
+![Dark-mode Overview (demo data)](docs/screenshots/muxvane-dark.png)
 
 ## Automatic discovery and safe model selection
 
@@ -316,7 +322,7 @@ Relying directly on a single LLM provider in production exposes your application
 
 ## Why Do We Need This Service?
 
-| Without AI Gateway | With AI Gateway |
+| Without Muxvane | With Muxvane |
 | :--- | :--- |
 | Every app hardcodes provider URLs, API keys, and retry loops. | Apps point the standard **OpenAI SDK** (`base_url`) to one internal gateway URL using a scoped `gw_live_...` key. |
 | A `429` or `503` from Groq crashes the user request immediately. | The gateway catches transient errors (`429`, `5xx`, timeouts) and fails over to Gemini or OpenRouter in milliseconds. |
@@ -346,7 +352,7 @@ Relying directly on a single LLM provider in production exposes your application
            │  POST /v1/chat/completions
            ▼
 ┌──────────────────────────────────────────────────────────────────────┐
-│                        AI Gateway (FastAPI)                          │
+│                        Muxvane (FastAPI)                             │
 │                                                                      │
 │  1. Auth & Rate Limit ──► SHA-256 Key Lookup (PostgreSQL)            │
 │                       ──► Atomic RPM + Daily Quota Check (Redis Lua) │
