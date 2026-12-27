@@ -26,6 +26,8 @@ def main():
         sent = []
         connections = [{"provider":name,"connected":False} for name in ("groq","gemini","openrouter","nvidia")]
         policy = "verified_free"
+        playground_catalog = None
+        catalog_fail = False
         def route(r):
             nonlocal policy
             path = r.request.url.split("/api/")[1].split("?")[0]
@@ -41,6 +43,10 @@ def main():
                     ])
                 if connections[0]["connected"]:
                     data["data"].append({"id":"groq/discovered-model","targets":["groq/discovered-model"],"pricing":"unknown","supports_tools":None,"context_length":8192})
+                if catalog_fail:
+                    return r.fulfill(status=503,json={"error":{"message":"Catalog unavailable"}})
+                if playground_catalog is not None:
+                    data = {"data":playground_catalog}
             elif path in ("v1/byok/providers","v1/byok/refresh"):
                 data={"providers":connections,"pricing_policy":policy}
             elif path.startswith("v1/byok/providers/"):
@@ -66,7 +72,7 @@ def main():
                 sent.append(r.request.post_data_json)
                 if sent[-1]["stream"]:
                     frame=json.dumps({"choices":[{"delta":{"content":"Mock answer"}}]})
-                    return r.fulfill(status=200,content_type="text/event-stream",body=f"data: {frame}\n\ndata: [DONE]\n\n",headers={"X-Gateway-Provider":"groq"})
+                    return r.fulfill(status=200,content_type="text/event-stream",body=f"data: {frame}\n\ndata: [DONE]\n\n",headers={"X-Gateway-Provider":"openrouter","X-Gateway-Model":"mock-model:free","X-Request-Id":"mock-request"})
                 data = {"choices":[{"message":{"content":"JSON answer"}}]}
             else: return r.fulfill(status=404)
             r.fulfill(json=data)
@@ -151,14 +157,59 @@ def main():
         page.once("dialog",lambda msg: msg.accept())
         page.get_by_role("button",name="Disconnect",exact=True).click()
         expect(page.get_by_text("groq/discovered-model",exact=True)).not_to_be_visible()
+        playground_catalog = [
+            *[{"id":alias,"is_alias":True,"targets":["openrouter/mock-model:free"],"supports_tools":True}
+              for alias in ("auto","fast","smart","free","coding","coding-long")],
+            {"id":"openrouter/mock-model:free","owned_by":"openrouter","targets":["openrouter/mock-model:free"],"pricing":"catalog_free","context_length":32768,"supports_tools":True},
+            {"id":"openrouter/openrouter/free","owned_by":"openrouter","targets":["openrouter/openrouter/free"],"pricing":"catalog_free"},
+        ]
         page.get_by_role("button",name="Playground").click()
+        picker=page.get_by_label("Model alias or provider/model")
+        expect(picker).to_have_value("auto")
+        expect(picker.locator("option")).to_have_count(8)
+        expect(page.get_by_text("8 of 8 available model IDs and aliases")).to_be_visible()
+        page.get_by_label("Search models").fill("mock-model")
+        expect(picker.locator("option")).to_have_count(2)
+        expect(picker).to_have_value("auto")
+        page.get_by_label("Search models").fill("no-such-model")
+        expect(page.get_by_text("No model matches your search.",exact=False)).to_be_visible()
+        page.get_by_role("button",name="Clear search",exact=True).click()
+        expect(picker.locator("option")).to_have_count(8)
+        picker.select_option("free")
+        page.get_by_role("button",name="Reload models",exact=True).click()
+        expect(picker).to_have_value("free")
+        expect(picker.locator("option")).to_have_count(8)
         page.get_by_label("Temperature").fill("0")
         page.get_by_role("button",name="EXECUTE REQUEST").click()
         expect(page.get_by_text("Mock answer",exact=True)).to_be_visible()
-        assert sent[-1]["temperature"] == 0
-        page.get_by_role("checkbox").click()
+        assert sent[-1]["temperature"] == 0 and sent[-1]["model"] == "free"
+        page.evaluate("window.scrollTo(0, 0)")
+        page.screenshot(path="/tmp/gateway-playground-model-picker.png",full_page=True)
+        page.get_by_role("checkbox",name="SSE Streaming (stream: true)").click()
+        page.get_by_role("button",name="Enter model ID manually",exact=True).click()
+        page.get_by_label("Exact model ID").fill("openrouter/mock-model:free")
         page.get_by_role("button",name="EXECUTE REQUEST").click()
         expect(page.get_by_text("JSON answer",exact=True)).to_be_visible()
+        assert sent[-1]["model"] == "openrouter/mock-model:free"
+        page.get_by_role("button",name="Choose from model list",exact=True).click()
+        expect(picker).to_have_value("free")
+        saved_catalog = playground_catalog
+        playground_catalog = []
+        page.get_by_role("button",name="Reload models",exact=True).click()
+        expect(page.get_by_text("No eligible models.",exact=False)).to_be_visible()
+        expect(page.get_by_role("button",name="EXECUTE REQUEST")).to_be_disabled()
+        catalog_fail = True
+        page.get_by_role("button",name="Reload models",exact=True).click()
+        expect(page.get_by_text("Models could not load:",exact=False)).to_be_visible()
+        expect(page.get_by_role("button",name="EXECUTE REQUEST")).to_be_disabled()
+        catalog_fail = False
+        playground_catalog = saved_catalog
+        page.get_by_role("button",name="Reload models",exact=True).click()
+        expect(picker.locator("option")).to_have_count(8)
+        expect(picker).to_have_value("auto")
+        page.set_viewport_size({"width":390,"height":844})
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        page.set_viewport_size({"width":1280,"height":900})
         page.get_by_role("button",name="Usage & logs").click()
         expect(page.get_by_text("NO RECENT REQUEST LOGS AVAILABLE.")).to_be_visible()
         page.get_by_role("button",name="API keys",exact=True).click()
@@ -185,6 +236,6 @@ def main():
         expect(page.get_by_text("Admin credentials required")).to_be_visible()
         assert not errors, errors
         browser.close()
-        print("PASS: health, dark mode, credentials, isolated BYOK key, provider connection, NVIDIA NIM, model filters, generic connection export, optional client exports, all client guides, catalog, policy, disconnect, streaming, JSON, usage, revocation, integrations, mobile, storage")
+        print("PASS: health, dark mode, credentials, isolated BYOK key, provider connection, NVIDIA NIM, model filters, generic connection export, optional client exports, all client guides, catalog, policy, disconnect, searchable model picker, free routing, catalog empty/error/retry, manual model, streaming, JSON, usage, revocation, integrations, mobile, storage")
 if __name__ == "__main__":
     main()
