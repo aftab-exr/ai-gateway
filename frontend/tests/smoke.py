@@ -106,17 +106,40 @@ def main():
         page.get_by_label("Minimum context").select_option("32768")
         expect(page.get_by_text("1 of 4 eligible model IDs and aliases")).to_be_visible()
         page.get_by_role("button",name="Select",exact=True).click()
-        expect(page.get_by_text("Editor configuration",exact=True)).to_be_visible()
-        expect(page.get_by_role("button",name="Copy Zed model JSON")).to_be_enabled()
+        expect(page.get_by_text("Model connection details",exact=True)).to_be_visible()
+        expect(page.get_by_role("button",name="Copy connection details")).to_be_enabled()
+        expect(page.get_by_role("button",name="Copy configuration",exact=True)).not_to_be_visible()
         page.context.grant_permissions(["clipboard-read","clipboard-write"])
-        page.get_by_role("button",name="Copy Zed model JSON").click()
-        expect(page.get_by_text("Zed model JSON copied.",exact=False)).to_be_visible()
+        page.get_by_role("button",name="Copy connection details").click()
+        expect(page.get_by_text("Connection details copied.",exact=True)).to_be_visible()
+        settings=json.loads(page.evaluate("navigator.clipboard.readText()"))
+        assert settings["model"]=="nvidia/mock-coder" and settings["context_length"]==131072
+        assert settings["supports_tools"] is True and settings["max_output_tokens"]==8192
+        assert settings["base_url"].endswith("/v1") and settings["protocol"]=="OpenAI Chat Completions"
+        assert "api_key" not in settings and "gw_live_test_secret" not in str(settings)
+        page.evaluate("window.scrollTo(0, 0)")
+        page.screenshot(path="/tmp/gateway-model-connection.png",full_page=True)
+        page.get_by_text("Optional client configuration",exact=True).click()
+        page.get_by_label("Export format").select_option("continue")
+        page.get_by_role("button",name="Copy configuration",exact=True).click()
+        expect(page.get_by_text("Configuration copied.",exact=False)).to_be_visible()
+        snippet=page.evaluate("navigator.clipboard.readText()")
+        assert 'model: "nvidia/mock-coder"' in snippet and "useResponsesApi: false" in snippet
+        assert "${{ secrets.GATEWAY_API_KEY }}" in snippet and "gw_live_test_secret" not in snippet
+        page.get_by_label("Export format").select_option("opencode")
+        page.get_by_role("button",name="Copy configuration",exact=True).click()
+        expect(page.get_by_text("Configuration copied.",exact=False)).to_be_visible()
+        config=json.loads(page.evaluate("navigator.clipboard.readText()"))
+        assert config["providers"]["ai-gateway"]["models"]["selected"]["modelID"]=="nvidia/mock-coder"
+        assert config["providers"]["ai-gateway"]["env"]==["GATEWAY_API_KEY"]
+        page.get_by_label("Export format").select_option("zed")
+        page.get_by_role("button",name="Copy configuration",exact=True).click()
+        expect(page.get_by_text("Configuration copied.",exact=False)).to_be_visible()
         settings=json.loads(page.evaluate("navigator.clipboard.readText()"))
         assert settings["name"]=="nvidia/mock-coder" and settings["max_tokens"]==131072
-        assert settings["capabilities"]["tools"] is True
-        assert "api_key" not in settings
-        page.evaluate("window.scrollTo(0, 0)")
-        page.screenshot(path="/tmp/gateway-nim-model-selection.png",full_page=True)
+        assert settings["capabilities"]["tools"] is True and "api_key" not in settings
+        page.get_by_label("Export format").select_option("generic")
+        page.get_by_text("Optional client configuration",exact=True).click()
         page.get_by_label("Provider",exact=True).select_option("all")
         page.get_by_label("Tool-capable only").uncheck()
         page.get_by_label("Minimum context").select_option("0")
@@ -144,9 +167,14 @@ def main():
         expect(page.get_by_text("REVOKED",exact=True).first).to_be_visible()
         page.get_by_role("button",name="Integrations").click()
         expect(page.get_by_text("OpenAI Chat Completions",exact=False).first).to_be_visible()
+        for client in ("VS Code · Cline","VS Code · Continue","Cursor","OpenCode","Zed","Other clients & SDKs"):
+            expect(page.get_by_role("heading",name=client,exact=True)).to_be_visible()
+        page.screenshot(path="/tmp/gateway-client-integrations.png",full_page=True)
         page.get_by_role("button",name="Python").click()
         expect(page.get_by_text("client = OpenAI",exact=False)).to_be_visible()
         page.set_viewport_size({"width":390,"height":844})
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        expect(page.get_by_role("heading",name="Cursor",exact=True)).to_be_visible()
         page.get_by_role("button",name="Overview").click()
         expect(page.get_by_text("Shared server providers")).to_be_visible()
         page.screenshot(path="/tmp/gateway-mobile.png",full_page=True)
@@ -157,6 +185,6 @@ def main():
         expect(page.get_by_text("Admin credentials required")).to_be_visible()
         assert not errors, errors
         browser.close()
-        print("PASS: health, dark mode, credentials, isolated BYOK key, provider connection, NVIDIA NIM, model filters, Zed metadata, catalog, policy, disconnect, streaming, JSON, usage, revocation, integrations, mobile, storage")
+        print("PASS: health, dark mode, credentials, isolated BYOK key, provider connection, NVIDIA NIM, model filters, generic connection export, optional client exports, all client guides, catalog, policy, disconnect, streaming, JSON, usage, revocation, integrations, mobile, storage")
 if __name__ == "__main__":
     main()
