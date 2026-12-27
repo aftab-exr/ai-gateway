@@ -30,7 +30,7 @@ On Fedora with Podman and a Compose provider, use `podman compose -f compose.loc
 2. Read your private `ADMIN_TOKEN` from `.env.local` and enter it under credentials.
 3. In **API keys**, create an **Isolated BYOK key** and save its one-time token.
 4. In **Providers**, connect your own Groq, Gemini, OpenRouter and/or NVIDIA NIM API keys.
-5. Choose the routing policy (see below). Open **Playground** or use the API from your coding tools.
+5. Follow [After connecting your providers](#after-connecting-your-providers) to select a routing policy, test inference, and configure a coding client.
 
 The local container binds to loopback by default; SQLite data lives in a named volume.
 Back up both that volume and `.env.local` securely. Do not lose or publish the encryption key.
@@ -70,7 +70,8 @@ This page displays *shared server* provider circuits, not an isolated BYOK clien
 
 ### 2. Providers — bring your own API keys and discover models
 
-![Providers dashboard showing connected integrations, routing policy, and model catalog (demo data)](docs/screenshots/providers.jpg)
+![Current Providers dashboard with four provider cards, model filters and Zed configuration (demo data)](docs/screenshots/nvidia-model-selection.png)
+*Current local UI showing the NVIDIA NIM card and editor configuration using simulated provider responses. No actual provider keys or inference quota were used.*
 
 For an isolated BYOK gateway key, this page is the place to manage your upstream accounts.
 
@@ -146,6 +147,24 @@ not quality benchmarks. Explicit model IDs use `provider/model-id`. Discover the
 `GET /v1/models`. Free tiers have their own rate limits, account restrictions and terms; the
 gateway does not create or multiply quota, guarantee zero charges or bypass provider restrictions.
 
+### After connecting your providers
+
+1. In **Providers**, confirm each desired connection is marked **Connected**, then click **Refresh catalogs**. A connection only confirms that the key can access its model catalog.
+2. Check the provider's actual account quota and billing terms. Keep **Catalog-free models only** for strict advertised-free routing. To include Groq, Gemini and NVIDIA models whose catalog pricing is unknown, explicitly choose **Catalog-free + unverified account pricing** only after checking their account terms. Connecting all providers does not combine their quotas into an unlimited plan.
+3. Open **Playground** and test a short text prompt with `auto`. Test one eligible exact model ID from each connected provider to verify actual inference. Inspect the returned provider, model, latency and fallback information. For coding, compare `coding` and `coding-long` when those aliases are listed.
+4. Back on **Providers**, enable **Tool-capable only**, select a minimum context of 64K (or 32K if no results), and choose an exact model. Check its reported context/output limits. Select **Copy Zed model JSON** to configure your existing OpenAI-compatible provider. The client uses the gateway key, not the upstream keys.
+5. In Zed, start a new thread using that model and try a small read-only task: “Inspect README.md and the project structure. Summarize the architecture; do not modify files.” Confirm actual tool calls and results before allowing edits. If the thread reaches the context limit, use `/compact` or start another thread. Use smaller scoped tasks instead of reading an entire large repository at once.
+
+| Use case | Suggested model choice |
+| --- | --- |
+| Quick explanations or simple snippets | `fast` or an eligible exact model |
+| General chat and automatic fallback | `auto` |
+| Coding agent with tool calls | `coding` or a tested exact tool-capable model |
+| Larger codebase or longer agent session | `coding-long` or a tested exact long-context model |
+| Strict advertised-free routing | `free` |
+
+An exact model ID pins the provider/model. Aliases may use different eligible providers across requests, so prefer an exact model for a multi-step agent. Model selection depends on the discovered catalog and routing policy; no alias guarantees quality, free usage or unlimited fallback. Review **Usage & logs** with the admin token to track requests and failures.
+
 ### NVIDIA NIM and context-aware coding
 
 For NVIDIA's hosted API, use your own [NVIDIA Build key](https://build.nvidia.com/) in the
@@ -195,13 +214,17 @@ To update an existing local installation without losing keys or usage logs:
 
 ```bash
 git pull --ff-only origin main
-podman-compose -f compose.local.yml up -d --build
+podman-compose -f compose.local.yml up -d --build --force-recreate
 curl http://localhost:8000/health
 ```
 
 Do not delete the named volume or regenerate `.env.local`; the existing SQLite data and
 encryption key are reused. After the dashboard reloads, enter the same isolated gateway
-client key in **Credentials**, then connect NVIDIA and refresh catalogs.
+client key in **Credentials**, then connect NVIDIA and refresh catalogs. If the NVIDIA card is
+missing after an update, check that you are on the latest `main`, verify `podman ps` and
+`ss -ltnp 'sport = :8000'`, and hard-refresh the browser. A listening port is normal when the
+correct gateway is running; a second service or stale container can serve an old build. Do not
+terminate unrelated processes or remove the data volume to fix a port conflict.
 
 ### API use for coding
 
@@ -556,9 +579,12 @@ python -m playwright install chromium
 python tests/smoke.py
 ```
 
-The smoke test covers credentials, key lifecycle, streaming and JSON
+The smoke test covers credentials, key lifecycle, all four BYOK provider cards,
+NVIDIA connection/disconnection, model filters and copied Zed JSON, streaming and JSON
 completions, telemetry, integrations, theme and mobile layout against mocked
-responses; it does not consume upstream quota.
+responses; it does not consume upstream quota. A separate production-style local test
+also verified that the actual FastAPI BYOK provider endpoint and compiled dashboard expose
+all four cards using a temporary SQLite database, with no upstream credentials.
 
 ### Deployment troubleshooting
 
