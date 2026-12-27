@@ -84,9 +84,11 @@ The `free` alias remains strictly catalog-free. Groq, Gemini and NVIDIA account 
 
 ### 3. Playground — send a test request
 
-![Playground demonstrating a streamed response with an example fallback from Groq to OpenRouter (demo data)](docs/screenshots/playground.jpg)
+![Playground showing the searchable model picker, explicit free alias selection and response telemetry (demo data)](docs/screenshots/playground-model-picker.png)
 
-Enter a gateway client key in **Credentials**, choose an alias or exact `provider/model-id` from the user's available models, set a temperature and system instruction, and enter your user prompt. Select **Execute request** to send an OpenAI-compatible Chat Completions request.
+Enter a gateway client key in **Credentials**, then select an alias or exact `provider/model-id` from the model dropdown. The separate search field filters the eligible list; it does not change the selected model. Clear search to see every returned model, grouped by provider and routing aliases. The count includes aliases; **Reload models** reloads the eligible list without changing your pricing policy. If no models are returned, check provider connections, refresh catalogs in Providers, and check the active routing policy. Catalog errors appear in the Playground rather than silently hiding the list. An optional manual model ID field preserves direct requests; the backend still enforces BYOK pricing and access rules.
+
+For strictly advertised-free testing, select `free` when available. The gateway does not relabel unknown-pricing models as free. Set a temperature and system instruction, and enter your user prompt. Select **Execute request** to send an OpenAI-compatible Chat Completions request.
 
 - **SSE streaming:** renders text as chunks arrive; turn it off to receive a normal JSON response. **Abort stream** cancels the browser request during streaming.
 - **Routing telemetry:** shows which provider/model actually handled the request, attempt count, whether fallback occurred, time to first token, total latency and the request ID.
@@ -592,7 +594,7 @@ python tests/smoke.py
 ```
 
 The smoke test covers credentials, key lifecycle, all four BYOK provider cards,
-NVIDIA connection/disconnection, model filters, universal connection details and optional client exports, streaming and JSON
+NVIDIA connection/disconnection, model filters, universal connection details, optional client exports, searchable Playground model selection, explicit free routing, catalog loading/error/retry and manual model IDs, streaming and JSON
 completions, telemetry, integrations, theme and mobile layout against mocked
 responses; it does not consume upstream quota. A separate production-style local test
 also verified that the actual FastAPI BYOK provider endpoint and compiled dashboard expose
