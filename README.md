@@ -56,7 +56,7 @@ GATEWAY_MODE=local ENVIRONMENT=production DATABASE_URL=sqlite+aiosqlite:///./gat
 
 ## Dashboard guide & screenshots
 
-The dashboard has six pages and a session credentials panel. The screenshots below are captured from the actual application UI. Overview (above) and Integrations are from the deployed website; the authenticated screens use an isolated local build with illustrative API responses, model IDs, and usage data. No real credentials, private requests, or billed inference calls are included.
+The dashboard has six pages and a session credentials panel. The screenshots below are captured from the actual application UI. Overview (above) is from the deployed website; the current Providers and Integrations screenshots use a local build with illustrative API responses. Other dashboard screenshots use the earlier local/demo interface. No real credentials, private requests, or billed inference calls are included.
 
 ### 1. Overview — gateway and provider health
 
@@ -70,15 +70,15 @@ This page displays *shared server* provider circuits, not an isolated BYOK clien
 
 ### 2. Providers — bring your own API keys and discover models
 
-![Current Providers dashboard with four provider cards, model filters and Zed configuration (demo data)](docs/screenshots/nvidia-model-selection.png)
-*Current local UI showing the NVIDIA NIM card and editor configuration using simulated provider responses. No actual provider keys or inference quota were used.*
+![Current Providers dashboard with four provider cards, model filters and universal connection details (demo data)](docs/screenshots/model-connection.png)
+*Current local UI with editor-independent connection details, using simulated provider responses. No actual provider keys or inference quota were used.*
 
 For an isolated BYOK gateway key, this page is the place to manage your upstream accounts.
 
 1. In **Credentials**, enter an isolated gateway client key. If you self-host, create one in **API keys** first; on a hosted instance, request one from its administrator.
 2. Paste your upstream key into the Groq, Gemini, OpenRouter or NVIDIA NIM connection form, then select **Connect**. The gateway checks catalog access and encrypts the key for storage. Catalog access does not prove the key can perform inference. It does not return the provider secret to the UI.
 3. Use **Replace** to rotate a provider key, **Disconnect** to remove it, or **Refresh catalogs** to refresh discovered model IDs.
-4. Review the pricing policy: catalog-free only, catalog-free plus unverified account pricing, or all models (including paid). Search the eligible models by ID, provider or alias. Filter by provider, tool capability or minimum context; sort by context or model ID. Choose **Select** to see reported context/output limits and copy an exact model ID or a Zed model JSON snippet.
+4. Review the pricing policy: catalog-free only, catalog-free plus unverified account pricing, or all models (including paid). Search the eligible models by ID, provider or alias. Filter by provider, tool capability or minimum context; sort by context or model ID. Choose **Select** to see reported context/output limits and copy an exact model ID, API base URL or editor-independent model details. Optional client-specific exports are available separately.
 
 The `free` alias remains strictly catalog-free. Groq, Gemini and NVIDIA account pricing is unverified by catalog data; check your provider billing preferences before opting in. Model listings do not guarantee quota or access to inference. The public demo website may need its operator to enable BYOK using `BYOK_ENCRYPTION_KEY`.
 
@@ -112,11 +112,11 @@ The full generated client key is shown only at creation. Save it privately and u
 
 ### 6. Integrations — connect coding tools and applications
 
-![Live Integrations page showing the OpenAI-compatible API base URL and cURL quick start](docs/screenshots/integrations.jpg)
+![Integrations page showing generic connection details, quick start and editor guides](docs/screenshots/client-integrations.png)
 
 Copy the displayed **Base URL**, then select **cURL** or **Python** for a ready-to-adapt request example. For local instances, the URL is `http://localhost:8000/v1`; for the hosted deployment, it is `https://ai-gateway-api-vezd.onrender.com/v1`.
 
-Configure an OpenAI-compatible Chat Completions client with your gateway client key and a model returned by `GET /v1/models` (for BYOK, `coding`/ `coding-long` are available only when catalog metadata reports tool support). This works with compatible custom coding tools, scripts, applications and agents. Tools that require native OpenAI Responses or Anthropic Messages endpoints are not supported.
+Configure an OpenAI-compatible Chat Completions client with your gateway client key and a model returned by `GET /v1/models` (for BYOK, `coding`/ `coding-long` are available only when catalog metadata reports tool support). This works with compatible custom coding tools, scripts, applications and agents. The page includes setup guides for VS Code extensions, Cursor, OpenCode, Zed and other clients. Tools that require native OpenAI Responses, Anthropic Messages, or embeddings endpoints are not supported. External clients may have additional restrictions.
 
 ### Credentials and appearance
 
@@ -152,8 +152,8 @@ gateway does not create or multiply quota, guarantee zero charges or bypass prov
 1. In **Providers**, confirm each desired connection is marked **Connected**, then click **Refresh catalogs**. A connection only confirms that the key can access its model catalog.
 2. Check the provider's actual account quota and billing terms. Keep **Catalog-free models only** for strict advertised-free routing. To include Groq, Gemini and NVIDIA models whose catalog pricing is unknown, explicitly choose **Catalog-free + unverified account pricing** only after checking their account terms. Connecting all providers does not combine their quotas into an unlimited plan.
 3. Open **Playground** and test a short text prompt with `auto`. Test one eligible exact model ID from each connected provider to verify actual inference. Inspect the returned provider, model, latency and fallback information. For coding, compare `coding` and `coding-long` when those aliases are listed.
-4. Back on **Providers**, enable **Tool-capable only**, select a minimum context of 64K (or 32K if no results), and choose an exact model. Check its reported context/output limits. Select **Copy Zed model JSON** to configure your existing OpenAI-compatible provider. The client uses the gateway key, not the upstream keys.
-5. In Zed, start a new thread using that model and try a small read-only task: “Inspect README.md and the project structure. Summarize the architecture; do not modify files.” Confirm actual tool calls and results before allowing edits. If the thread reaches the context limit, use `/compact` or start another thread. Use smaller scoped tasks instead of reading an entire large repository at once.
+4. Back on **Providers**, enable **Tool-capable only**, select a minimum context of 64K (or 32K if no results), and choose an exact model. Check its reported context/output limits. Select **Copy connection details** or copy the model ID and API base URL. Use the optional client configuration exports if appropriate for your installed editor. The client uses the gateway key, not the upstream keys.
+5. In your preferred coding client, start a new thread using that model and try a read-only task: “Inspect README.md and the project structure. Summarize the architecture; do not modify files.” Confirm actual tool calls and results before allowing edits. If the client reaches its context limit, use its compaction function (if available) or start another thread with a summary. Use smaller scoped tasks instead of reading an entire large repository at once.
 
 | Use case | Suggested model choice |
 | --- | --- |
@@ -198,17 +198,29 @@ explicit `nvidia/<vendor>/<model-name>` routing is available.
   test, and is never used to determine billing or add undiscovered models.
   Disable this extra public metadata request with `MODEL_METADATA_ENABLED=false`.
 
-**Zed setup**: Filter the model catalog by provider, tool calling and at least 32K context.
-Open **Select** for a model and copy its Zed model JSON (where reported context and tools
-are available). In Zed, add an OpenAI-compatible provider with base URL
-`http://localhost:8000/v1`, the isolated gateway key, and the chosen model ID. Copy the
-adapter's model settings into Zed's `available_models` array, or fill the corresponding
-fields in its model form. The alias context/output limits shown are the minimum across
-the selected fallback targets when every limit is known; otherwise they are unknown.
-For consistent long agent sessions, pin a specific discovered model with reported
-capabilities and verify actual performance. When a Zed thread gets too large, use
-`/compact` or start a new thread. A larger gateway model does not automatically change
-Zed’s configured context or remove upstream limits.
+### Connect any compatible coding editor
+
+The gateway is editor-independent. To connect a compatible client, choose **Select** for an
+eligible model in Providers and copy its API base URL, exact model ID and reported limits.
+The default **Copy connection details** export is informational JSON, not a universal import
+format. Enter the isolated gateway client key separately. Never copy upstream keys or the admin
+token into a coding editor.
+
+| Client | Setup |
+| --- | --- |
+| VS Code + Cline | Select the [OpenAI Compatible provider](https://docs.cline.bot/provider-config/openai-compatible) and enter the URL, gateway key and exact model ID. Configure confirmed model limits. |
+| VS Code + Continue | Add an [OpenAI-compatible model](https://docs.continue.dev/customize/model-providers/top-level/openai) in config.yaml, using apiBase and useResponsesApi: false. The optional YAML export references a private GATEWAY_API_KEY [Continue secret](https://docs.continue.dev/faqs). |
+| Cursor | A custom OpenAI endpoint may be configurable under model settings if supported by your account/version. See [Cursor's custom endpoint discussion](https://forum.cursor.com/t/can-the-api-key-and-base-url-corresponding-to-a-custom-model-be-set-separately-when-adding-a-cursor/137108). Its override can affect other models. Agent and remote/local endpoint support are not guaranteed; do not expose an unauthenticated gateway. |
+| OpenCode | Use its [custom provider configuration](https://opencode.ai/docs/providers/) with OpenAI-compatible Chat Completions; optional JSON export targets the current providers/package/settings schema. Verify the version you installed and provide GATEWAY_API_KEY privately. |
+| Zed | Add an [OpenAI-compatible provider](https://zed.dev/docs/ai/use-api-access) in Agent Settings. Optionally export the model JSON into available_models. |
+| Other agents, scripts, applications | Enter custom base URL, key and model in any client supporting OpenAI Chat Completions. See the cURL/Python examples. |
+
+All optional exports omit actual credentials. Client-specific examples use the detected gateway
+URL and exact model ID; they do not configure or test the external client for you. Use reported
+context and output limits conservatively; unknown limits must be checked manually. A remote client
+must be able to reach the endpoint (a cloud service cannot reach your laptop's localhost).
+For consistent long agent sessions, pin an exact model with known tool support and test real tool
+calls. The gateway does not increase a client's configured token limit or remove upstream limits.
 
 To update an existing local installation without losing keys or usage logs:
 
@@ -580,7 +592,7 @@ python tests/smoke.py
 ```
 
 The smoke test covers credentials, key lifecycle, all four BYOK provider cards,
-NVIDIA connection/disconnection, model filters and copied Zed JSON, streaming and JSON
+NVIDIA connection/disconnection, model filters, universal connection details and optional client exports, streaming and JSON
 completions, telemetry, integrations, theme and mobile layout against mocked
 responses; it does not consume upstream quota. A separate production-style local test
 also verified that the actual FastAPI BYOK provider endpoint and compiled dashboard expose

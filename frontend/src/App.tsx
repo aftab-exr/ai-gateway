@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { API_BASE, gatewayApi } from "./api/client";
+import { gatewayApi } from "./api/client";
+import { clientGuides, gatewayBaseUrl } from "./api/connection";
 import { ApiKeyManager } from "./components/ApiKeyManager";
 import { ProviderConnections } from "./components/ProviderConnections";
 import { CircuitBreakerMatrix } from "./components/CircuitBreakerMatrix";
@@ -19,8 +20,7 @@ const pages = [
 type TabKey = (typeof pages)[number]["id"];
 
 function Integrations() {
-  const publicBase = (import.meta.env.VITE_PUBLIC_API_BASE_URL as string | undefined) || API_BASE;
-  const base = new URL(publicBase.replace(/\/$/, "") + "/v1", window.location.origin).href;
+  const base = gatewayBaseUrl();
   const curl = 'curl ' + base + '/chat/completions \\\n  -H "Authorization: Bearer $GATEWAY_API_KEY" \\\n  -H "Content-Type: application/json" \\\n  -d \'{"model":"auto","messages":[{"role":"user","content":"Hello"}]}\'';
   const python = `import os
 from openai import OpenAI
@@ -52,9 +52,10 @@ print(response.choices[0].message.content)`;
       <RawButton onClick={()=>void copy(mode==="curl"?curl:python)}>Copy example</RawButton>
       <p role="status">{notice}</p>
     </RawCard>
-    <RawCard title="Coding tools">
-      <p>Use an OpenAI-compatible Chat Completions client with the base URL above, your gateway key, and a tool-capable upstream model. Test streaming and tool calls before relying on agent workflows.</p>
-      <p>Clients requiring the OpenAI Responses API or native Anthropic Messages API are not supported by this gateway.</p>
+    <RawCard title="Editors & applications" subtitle="Pick your preferred tool; no editor is required.">
+      <p>Use the same base URL, gateway client key and exact model ID everywhere. Select a model in Providers for its limits and optional client configuration exports.</p>
+      <div className="client-guide-grid">{clientGuides.map(guide=><article className="client-guide" key={guide.name}><h4>{guide.name}</h4><p>{guide.description}</p><a href={guide.href} target="_blank" rel="noreferrer">Setup guide ↗</a></article>)}</div>
+      <p>Compatibility depends on the installed client and its supported API routes. Clients requiring OpenAI Responses, native Anthropic Messages or embeddings are not supported. Test streaming and tool calls before enabling an agent.</p>
     </RawCard>
   </div>;
 }

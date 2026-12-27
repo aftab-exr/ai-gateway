@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { gatewayApi } from "../api/client";
+import { exportModel, gatewayBaseUrl, type ExportFormat } from "../api/connection";
 import type { ByokProvider, ByokStatus, ModelInfo, PricingPolicy } from "../types/gateway";
 import { RawButton, RawCard, RawInput, RawTable, StatusChip } from "./rawblock/Primitives";
 
@@ -24,6 +25,7 @@ export function ProviderConnections({gatewayKey}:{gatewayKey:string}) {
   const [sortBy,setSortBy]=useState("context");
   const [selectedId,setSelectedId]=useState("");
   const [copyNotice,setCopyNotice]=useState("");
+  const [exportFormat,setExportFormat]=useState<ExportFormat>("generic");
   const selected=models.find(m=>m.id===selectedId);
   const configPanel=useRef<HTMLDivElement>(null);
   useEffect(()=>{if(selectedId)configPanel.current?.scrollIntoView({block:"nearest"});},[selectedId]);
@@ -37,12 +39,7 @@ export function ProviderConnections({gatewayKey}:{gatewayKey:string}) {
     ((b.context_length||0)-(a.context_length||0)) || a.id.localeCompare(b.id));
   const copy=async (value:string,notice:string)=>{
     try{await navigator.clipboard.writeText(value);setCopyNotice(notice);}
-    catch{setCopyNotice("Clipboard unavailable; select and copy the displayed model ID.");}
-  };
-  const zedModel=(m:ModelInfo)=>{
-    const output=Math.min(4096,m.max_output_tokens||4096,Math.floor((m.context_length||8192)/4));
-    return {name:m.id,display_name:m.name||m.id,max_tokens:m.context_length,max_output_tokens:output,max_completion_tokens:output,
-      capabilities:{tools:m.supports_tools===true,images:false,parallel_tool_calls:false,chat_completions:true,max_tokens_parameter:true}};
+    catch{setCopyNotice("Clipboard unavailable; select and copy the displayed connection details.");}
   };
   const [message,setMessage]=useState("");
   const load=useCallback(async (refresh=false)=>{
@@ -112,11 +109,22 @@ export function ProviderConnections({gatewayKey}:{gatewayKey:string}) {
       </div>
       <p>{visibleModels.length} of {models.length} eligible model IDs and aliases</p>
       {selected&&<div className="model-selection" ref={configPanel}>
-        <div><h4>Editor configuration</h4><code>{selected.id}</code></div>
+        <div><h4>Model connection details</h4><code>{selected.id}</code></div>
+        <div className="rb-field"><span className="rb-label">API base URL · OpenAI Chat Completions</span><div className="copy-row"><code>{gatewayBaseUrl()}</code><RawButton size="sm" onClick={()=>void copy(gatewayBaseUrl(),"API base URL copied.")}>Copy URL</RawButton></div></div>
         <div className="model-selection-stats"><span>Context: <strong>{selected.context_length?.toLocaleString()||"Unknown"}</strong></span><span>Max output: <strong>{selected.max_output_tokens?.toLocaleString()||"Unknown"}</strong></span><span>Tools: <strong>{selected.supports_tools===true?"Reported supported":selected.supports_tools===false?"Not supported":"Unknown"}</strong></span></div>
         <p>{selected.is_alias||!selected.pricing?"Alias limits are the lowest reported limit across its selected targets, or unknown if any are missing. For multi-step agents, a fixed model avoids switching providers.":"Use the exact model ID for stable agent sessions."} {selected.supports_tools!==true?"Confirm tool support in the provider documentation before enabling agent tools.":""}</p>
-        <div className="copy-row"><RawButton onClick={()=>void copy(selected.id,"Model ID copied.")}>Copy model ID</RawButton><RawButton disabled={!selected.context_length||selected.supports_tools!==true} onClick={()=>void copy(JSON.stringify(zedModel(selected),null,2),"Zed model JSON copied. Paste into available_models; enter your gateway key separately.")}>Copy Zed model JSON</RawButton></div>
-        {selected.max_output_tokens==null&&selected.context_length&&selected.supports_tools===true&&<p>Output limit not reported; the Zed example uses a conservative starting limit. Verify it against provider documentation.</p>}
+        <p>Use your gateway client key in your application. Enter it separately; no credentials are included in exports.</p>
+        <div className="copy-row"><RawButton onClick={()=>void copy(selected.id,"Model ID copied.")}>Copy model ID</RawButton><RawButton onClick={()=>void copy(exportModel(selected,"generic"),"Connection details copied.")}>Copy connection details</RawButton></div>
+        <details className="client-export"><summary>Optional client configuration</summary>
+          <div className="rb-field"><label className="rb-label" htmlFor="client-export-format">Export format</label><select id="client-export-format" className="rb-select" value={exportFormat} onChange={e=>{setExportFormat(e.target.value as ExportFormat);setCopyNotice("");}}>
+            <option value="generic">Generic model details (JSON)</option>
+            <option value="continue">Continue (VS Code) — YAML</option>
+            <option value="opencode">OpenCode — JSON</option>
+            <option value="zed">Zed — model JSON</option>
+          </select></div>
+          <p>{exportFormat==="continue"?"Merge into your Continue config.yaml and set GATEWAY_API_KEY as a private Continue secret.":exportFormat==="opencode"?"Merge into your OpenCode config (current custom-provider schema) and set GATEWAY_API_KEY in its environment.":exportFormat==="zed"?"Merge the model into the provider's available_models and enter the API base URL and key in Zed settings.": "Informational JSON for any application; not a universal import format."} {exportFormat!=="generic"?"Check your installed client's configuration format and confirm tool and token limits.":""}</p>
+          {exportFormat==="zed"&&!selected.context_length?<p>Confirm this model's context window before exporting its Zed settings.</p>:<><pre className="rb-terminal config-preview">{exportModel(selected,exportFormat)}</pre><RawButton onClick={()=>void copy(exportModel(selected,exportFormat),"Configuration copied. Keep your gateway key private.")}>Copy configuration</RawButton></>}
+        </details>
         {copyNotice&&<p role="status">{copyNotice}</p>}
       </div>}
       {visibleModels.length===0?<p>{models.length===0?"No eligible models yet. Connect a provider or review the pricing policy.":"No models match these filters."}</p>:<RawTable headers={["Model ID","Pricing","Tool calls","Context","Max output","Select"]}>{visibleModels.map(m=><tr key={m.id}><td><code>{m.id}</code>{(m.is_alias||!m.pricing)&&<p>{m.targets.join(" → ")}</p>}{m.metadata_source&&<small>{m.metadata_source}</small>}</td><td>{m.pricing==="catalog_free"?"Catalog-free":m.pricing||"Alias"}</td><td>{m.supports_tools===true?"Yes":m.supports_tools===false?"No":"Unknown"}</td><td>{m.context_length?.toLocaleString()||"—"}</td><td>{m.max_output_tokens?.toLocaleString()||"—"}</td><td><RawButton size="sm" aria-pressed={selectedId===m.id} onClick={()=>{setSelectedId(m.id);setCopyNotice("");}}>Select</RawButton></td></tr>)}</RawTable>}
