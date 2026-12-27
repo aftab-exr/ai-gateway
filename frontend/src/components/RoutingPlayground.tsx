@@ -38,6 +38,8 @@ export function RoutingPlayground({ gatewayKey }: Props) {
   }, [gatewayKey]);
   useEffect(() => () => abortRef.current?.abort(), []);
 
+  const selectedModel = models.find(m => m.id === model);
+
   const handleSend = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!gatewayKey.trim()) {
@@ -140,6 +142,7 @@ export function RoutingPlayground({ gatewayKey }: Props) {
             </div>
           </div>
 
+          {selectedModel && <p>Selected model: {selectedModel.context_length?.toLocaleString()||"unknown"} context tokens · {selectedModel.max_output_tokens?.toLocaleString()||"unknown"} max output · tools {selectedModel.supports_tools===true?"reported supported":selectedModel.supports_tools===false?"not supported":"unknown"}</p>}
           <RawInput
             label="System Instruction"
             value={systemPrompt}

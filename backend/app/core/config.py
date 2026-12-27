@@ -34,6 +34,7 @@ class BreakerConfig(BaseModel):
 
 class ResilienceConfig(BaseModel):
     max_attempts: int = 3
+    byok_max_attempts: int | None = Field(default=None, ge=1, le=10)
     total_timeout_seconds: float = 60.0
     retry_same_target_on_429: bool = False
     breaker: BreakerConfig = Field(default_factory=BreakerConfig)
@@ -66,6 +67,7 @@ class Settings(BaseSettings):
     byok_encryption_key: SecretStr | None = None
     static_ui_dir: str | None = None
     model_cache_seconds: int = Field(default=300, ge=15, le=3600)
+    model_metadata_enabled: bool = True
 
     environment: Literal["development", "staging", "production"] = "development"
     app_name: str = "AI Gateway"
@@ -87,6 +89,7 @@ class Settings(BaseSettings):
     groq_api_key: str | None = None
     gemini_api_key: str | None = None
     openrouter_api_key: str | None = None
+    nvidia_api_key: str | None = None
 
     # Config path relative to backend/
     gateway_config_path: str = "config/providers.yaml"
@@ -135,6 +138,7 @@ class Settings(BaseSettings):
                     self.groq_api_key,
                     self.gemini_api_key,
                     self.openrouter_api_key,
+                    self.nvidia_api_key,
                     self.byok_encryption_key,
                 ]
             ):

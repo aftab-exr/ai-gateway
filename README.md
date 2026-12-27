@@ -1,6 +1,6 @@
 # AI Gateway — Hybrid Open-Source BYOK Edition
 
-One OpenAI-compatible API for Groq, Google Gemini and OpenRouter. Bring your own provider keys, discover models automatically, route with fallback, and observe usage in a single dashboard. Licensed under MIT.
+One OpenAI-compatible API for Groq, Google Gemini, OpenRouter and NVIDIA NIM. Bring your own provider keys, discover models automatically, route with fallback, and observe usage in a single dashboard. Licensed under MIT.
 
 **[Live dashboard](https://ai-gateway-ui.onrender.com/)** · [Dashboard guide & screenshots](#dashboard-guide--screenshots) · [Quick start](#quick-start--no-render-postgresql-or-redis-needed) · [API reference](#api-reference)
 
@@ -29,7 +29,7 @@ On Fedora with Podman and a Compose provider, use `podman compose -f compose.loc
 1. Open http://localhost:8000. The API and dashboard run on the same port.
 2. Read your private `ADMIN_TOKEN` from `.env.local` and enter it under credentials.
 3. In **API keys**, create an **Isolated BYOK key** and save its one-time token.
-4. In **Providers**, connect your own Groq, Gemini and/or OpenRouter API keys.
+4. In **Providers**, connect your own Groq, Gemini, OpenRouter and/or NVIDIA NIM API keys.
 5. Choose the routing policy (see below). Open **Playground** or use the API from your coding tools.
 
 The local container binds to loopback by default; SQLite data lives in a named volume.
@@ -75,11 +75,11 @@ This page displays *shared server* provider circuits, not an isolated BYOK clien
 For an isolated BYOK gateway key, this page is the place to manage your upstream accounts.
 
 1. In **Credentials**, enter an isolated gateway client key. If you self-host, create one in **API keys** first; on a hosted instance, request one from its administrator.
-2. Paste your upstream key into the Groq, Gemini or OpenRouter connection form, then select **Connect**. The gateway validates it and encrypts it for storage. It does not return the provider secret to the UI.
+2. Paste your upstream key into the Groq, Gemini, OpenRouter or NVIDIA NIM connection form, then select **Connect**. The gateway checks catalog access and encrypts the key for storage. Catalog access does not prove the key can perform inference. It does not return the provider secret to the UI.
 3. Use **Replace** to rotate a provider key, **Disconnect** to remove it, or **Refresh catalogs** to refresh discovered model IDs.
-4. Review the pricing policy: catalog-free only, catalog-free plus unverified account pricing, or all models (including paid). Search the eligible models by ID, provider or alias. Where upstream catalog metadata is available, the table includes pricing, tool support and context length.
+4. Review the pricing policy: catalog-free only, catalog-free plus unverified account pricing, or all models (including paid). Search the eligible models by ID, provider or alias. Filter by provider, tool capability or minimum context; sort by context or model ID. Choose **Select** to see reported context/output limits and copy an exact model ID or a Zed model JSON snippet.
 
-The `free` alias remains strictly catalog-free. Groq and Gemini account pricing is unverified by catalog data; check your provider billing preferences before opting in. Model listings do not guarantee quota or access to inference. The public demo website may need its operator to enable BYOK using `BYOK_ENCRYPTION_KEY`.
+The `free` alias remains strictly catalog-free. Groq, Gemini and NVIDIA account pricing is unverified by catalog data; check your provider billing preferences before opting in. Model listings do not guarantee quota or access to inference. The public demo website may need its operator to enable BYOK using `BYOK_ENCRYPTION_KEY`.
 
 ### 3. Playground — send a test request
 
@@ -115,7 +115,7 @@ The full generated client key is shown only at creation. Save it privately and u
 
 Copy the displayed **Base URL**, then select **cURL** or **Python** for a ready-to-adapt request example. For local instances, the URL is `http://localhost:8000/v1`; for the hosted deployment, it is `https://ai-gateway-api-vezd.onrender.com/v1`.
 
-Configure an OpenAI-compatible Chat Completions client with your gateway client key and a model returned by `GET /v1/models` (for BYOK, `coding` is available only when models advertise tool support). This works with compatible custom coding tools, scripts, applications and agents. Tools that require native OpenAI Responses or Anthropic Messages endpoints are not supported.
+Configure an OpenAI-compatible Chat Completions client with your gateway client key and a model returned by `GET /v1/models` (for BYOK, `coding`/ `coding-long` are available only when catalog metadata reports tool support). This works with compatible custom coding tools, scripts, applications and agents. Tools that require native OpenAI Responses or Anthropic Messages endpoints are not supported.
 
 ### Credentials and appearance
 
@@ -129,22 +129,79 @@ The **Dark / Light** button switches the dashboard theme and remembers that them
 
 BYOK keys discover current provider models from their model catalog endpoints, cache results
 per key and provider for five minutes (configurable), and refresh on demand after the TTL or
-through **Refresh catalogs**. Connecting a provider validates its credential without a chat request.
+through **Refresh catalogs**. Connecting a provider checks catalog access without a chat request; NVIDIA catalog access does not prove inference entitlement.
 No recurring keep-alive or catalog polling is needed. The catalog does not guarantee every model
 will accept inference, tool calls or a particular account quota.
 
 - **Catalog-free only** (default): routes only explicitly free OpenRouter variants with zero
   advertised pricing. Unknown pricing and paid models are excluded.
 - **Catalog-free + unverified pricing**: also permits models whose account pricing cannot be
-  established from the catalog, including Groq and Gemini. Verify your provider billing settings first.
+  established from the catalog, including Groq, Gemini and NVIDIA. Verify your provider billing settings first.
 - **All models**: explicit opt-in to paid model routing as well.
 
 The `free` alias always applies strict catalog-free filtering, even under a permissive policy.
 `auto`, `fast` and `smart` use eligible discovered models, with preference for configured
-candidates; `coding` requires verified tool-call support. These aliases are routing preferences,
+candidates; `coding` requires reported tool-call support and prefers larger context. `coding-long` additionally requires a reported context of at least 32,768 tokens. These aliases are routing preferences,
 not quality benchmarks. Explicit model IDs use `provider/model-id`. Discover the exact IDs via
 `GET /v1/models`. Free tiers have their own rate limits, account restrictions and terms; the
 gateway does not create or multiply quota, guarantee zero charges or bypass provider restrictions.
+
+### NVIDIA NIM and context-aware coding
+
+For NVIDIA's hosted API, use your own [NVIDIA Build key](https://build.nvidia.com/) in the
+**NVIDIA NIM** card. No local NVIDIA GPU is needed. The gateway uses
+`https://integrate.api.nvidia.com/v1` with the user's key, and discovers model IDs through
+`/v1/models`. The IDs are prefixed with `nvidia/` in the gateway, e.g.
+`nvidia/<vendor>/<model-name>`. This is the hosted NVIDIA API, not a self-hosted NIM container.
+A successful catalog lookup does not guarantee inference entitlement or account quota.
+NVIDIA cost is classified as **unknown**; opt in to unverified pricing only if you have
+checked your own NVIDIA account limits. The strict `free` alias never uses unknown pricing.
+For shared server mode, optionally set `NVIDIA_API_KEY`; legacy aliases are unchanged, and
+explicit `nvidia/<vendor>/<model-name>` routing is available.
+
+**Model selection for coding:** 
+
+- `coding` ranks tool-capable candidates by reported context and output limits.
+- `coding-long` only includes tool-capable candidates with a reported context of at least 32,768 tokens.
+- Both use one candidate per provider. The default BYOK attempt budget is four providers
+  (`resilience.byok_max_attempts`), bounded by the existing total time budget; legacy server
+  requests retain their original attempt limit. An explicit model ID remains pinned to its provider.
+- Alias routing estimates the prompt budget using the serialized message history, including
+  tool schemas/results and requested output. Known non-fitting context/output limits are
+  excluded; unknown context is deprioritized rather than treated as unlimited. This is a
+  heuristic, not exact tokenization. Upstreams may still reject a request, and the gateway
+  will never truncate user messages or silently increase their context.
+- Provider catalogs remain authoritative for **availability**. Missing capabilities and
+  context/output metadata can optionally be enriched from the public, community-maintained
+  [Models.dev](https://models.dev/) catalog, using **exact provider/model IDs only**. The
+  credential-free download is bounded and cached for one hour; outages do not block discovery.
+  The UI identifies enriched metadata. It is advisory, not a live inference or tool-call
+  test, and is never used to determine billing or add undiscovered models.
+  Disable this extra public metadata request with `MODEL_METADATA_ENABLED=false`.
+
+**Zed setup**: Filter the model catalog by provider, tool calling and at least 32K context.
+Open **Select** for a model and copy its Zed model JSON (where reported context and tools
+are available). In Zed, add an OpenAI-compatible provider with base URL
+`http://localhost:8000/v1`, the isolated gateway key, and the chosen model ID. Copy the
+adapter's model settings into Zed's `available_models` array, or fill the corresponding
+fields in its model form. The alias context/output limits shown are the minimum across
+the selected fallback targets when every limit is known; otherwise they are unknown.
+For consistent long agent sessions, pin a specific discovered model with reported
+capabilities and verify actual performance. When a Zed thread gets too large, use
+`/compact` or start a new thread. A larger gateway model does not automatically change
+Zed’s configured context or remove upstream limits.
+
+To update an existing local installation without losing keys or usage logs:
+
+```bash
+git pull --ff-only origin main
+podman-compose -f compose.local.yml up -d --build
+curl http://localhost:8000/health
+```
+
+Do not delete the named volume or regenerate `.env.local`; the existing SQLite data and
+encryption key are reused. After the dashboard reloads, enter the same isolated gateway
+client key in **Credentials**, then connect NVIDIA and refresh catalogs.
 
 ### API use for coding
 
@@ -181,8 +238,8 @@ All endpoints below use the isolated gateway key in the Bearer header.
 | Method | Path | Body |
 | --- | --- | --- |
 | GET | `/v1/byok/providers` | — |
-| PUT | `/v1/byok/providers/{groq,gemini,openrouter}` | `{"api_key":"..."}` |
-| DELETE | `/v1/byok/providers/{groq,gemini,openrouter}` | — |
+| PUT | `/v1/byok/providers/{groq,gemini,openrouter,nvidia}` | `{"api_key":"..."}` |
+| DELETE | `/v1/byok/providers/{groq,gemini,openrouter,nvidia}` | — |
 | POST | `/v1/byok/refresh` | — |
 | PUT | `/v1/byok/policy` | `{"pricing_policy":"verified_free"}` |
 
@@ -190,7 +247,7 @@ Admin key creation accepts `"byok": true`. Omitting it preserves the legacy shar
 The gateway returns no raw provider secrets from the management API; encrypted credentials are
 deleted when an isolated key is revoked. Do not use a public instance you do not trust with your keys.
 
-The original server architecture, usage telemetry, SSE failover and API documentation follow.
+The original server architecture, usage telemetry, SSE failover and API documentation follow (some older diagrams and screenshots show the original three-provider configuration).
 
 ---
 

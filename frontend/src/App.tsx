@@ -44,7 +44,7 @@ print(response.choices[0].message.content)`;
     <RawCard title="Connection details" subtitle="Use a scoped gateway key, not your upstream provider key.">
       <div className="rb-field"><label className="rb-label">Base URL</label><div className="copy-row"><code>{base}</code><RawButton size="sm" onClick={() => void copy(base)}>Copy URL</RawButton></div></div>
       <p>Protocol: OpenAI Chat Completions</p>
-      <p>Models: <code>auto</code>, <code>fast</code>, <code>smart</code>, or <code>provider/model</code>.</p>
+      <p>Models: <code>auto</code>, <code>fast</code>, <code>smart</code>, <code>coding</code>, <code>coding-long</code> (BYOK when available), or <code>provider/model</code>.</p>
       <p>Set <code>GATEWAY_API_KEY</code> in your terminal from the API keys page. Never commit it to Git.</p>
     </RawCard>
     <RawCard title="Quick start" subtitle="Choose an example to make your first request." rightSlot={<div className="copy-row"><RawButton size="sm" aria-pressed={mode==="curl"} onClick={()=>setMode("curl")}>cURL</RawButton><RawButton size="sm" aria-pressed={mode==="python"} onClick={()=>setMode("python")}>Python</RawButton></div>}>

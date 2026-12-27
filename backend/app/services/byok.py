@@ -19,12 +19,14 @@ from app.providers.registry import build_provider_registry
 from app.schemas.openai import ChatCompletionRequest
 from app.services.fallback import CircuitBreakerHook
 from app.services.model_catalog import (
+    BYOK_ALIASES,
     PROVIDERS,
     DiscoveredModel,
     ModelCatalog,
     PricingPolicy,
     model_not_available,
     policy_allows,
+    request_budget,
     resolve_alias,
 )
 from app.services.router import RouteTarget
@@ -82,12 +84,13 @@ class ByokService:
         encryption_key: str,
         *,
         cache_seconds: int = 300,
+        metadata_enabled: bool = True,
     ) -> None:
         self.factory = factory
         self.cipher = Fernet(encryption_key.encode())
         self.config = config
         self.http = http
-        self.catalog = ModelCatalog(config, http, cache_seconds)
+        self.catalog = ModelCatalog(config, http, cache_seconds, metadata_enabled=metadata_enabled)
 
     def _encrypt(self, key_id: uuid.UUID, provider: str, secret: str) -> str:
         data = json.dumps([str(key_id), provider, secret]).encode()
@@ -230,7 +233,7 @@ class ByokService:
         body: ChatCompletionRequest,
     ) -> list[RouteTarget]:
         models = await self.models(key_id, profile)
-        if body.model in self.config.aliases or body.model in {"free", "coding"}:
+        if body.model in self.config.aliases or body.model in BYOK_ALIASES:
             vision = any(
                 isinstance(m.content, list)
                 and any(part.get("type") == "image_url" for part in m.content)
@@ -243,6 +246,7 @@ class ByokService:
                 profile.policy,
                 tools=bool(body.tools),
                 vision=vision,
+                budget=request_budget(body),
             )
         else:
             selected = [
